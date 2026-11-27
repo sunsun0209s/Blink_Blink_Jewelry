@@ -26,7 +26,7 @@ public class KhachHangRepository : IKhachHangRepository
     {
     }
 
-    public void LuuKhachHang(KhachHang kh)
+    public bool LuuKhachHang(KhachHang kh)
     {
         if (kh == null)
         {
@@ -56,6 +56,7 @@ public class KhachHangRepository : IKhachHangRepository
                     VALUES (@MaNguoiDung, @HoTen, @SoDienThoai, @TenDangNhap, @MatKhau, @MaVaiTro, @TrangThai);
                 END";
 
+            int rowsUser;
             using (var cmdUser = new SqlCommand(sqlNguoiDung, conn, transaction))
             {
                 cmdUser.Parameters.Add(new SqlParameter("@MaNguoiDung", SqlDbType.VarChar, 50) { Value = kh.MaNguoiDung });
@@ -65,7 +66,7 @@ public class KhachHangRepository : IKhachHangRepository
                 cmdUser.Parameters.Add(new SqlParameter("@MatKhau", SqlDbType.NVarChar, 255) { Value = kh.MatKhau });
                 cmdUser.Parameters.Add(new SqlParameter("@MaVaiTro", SqlDbType.VarChar, 20) { Value = kh.MaVaiTro });
                 cmdUser.Parameters.Add(new SqlParameter("@TrangThai", SqlDbType.Bit) { Value = kh.TrangThai });
-                cmdUser.ExecuteNonQuery();
+                rowsUser = cmdUser.ExecuteNonQuery();
             }
 
             const string sqlKhachHang = @"
@@ -82,15 +83,23 @@ public class KhachHangRepository : IKhachHangRepository
                     VALUES (@MaNguoiDung, @MaKhachHang, @NgaySinh);
                 END";
 
+            int rowsKh;
             using (var cmdKh = new SqlCommand(sqlKhachHang, conn, transaction))
             {
                 cmdKh.Parameters.Add(new SqlParameter("@MaNguoiDung", SqlDbType.VarChar, 50) { Value = kh.MaNguoiDung });
                 cmdKh.Parameters.Add(new SqlParameter("@MaKhachHang", SqlDbType.VarChar, 50) { Value = kh.MaKhachHang });
                 cmdKh.Parameters.Add(new SqlParameter("@NgaySinh", SqlDbType.Date) { Value = kh.NgaySinh });
-                cmdKh.ExecuteNonQuery();
+                rowsKh = cmdKh.ExecuteNonQuery();
+            }
+
+            if (rowsUser <= 0 || rowsKh <= 0)
+            {
+                transaction.Rollback();
+                return false;
             }
 
             transaction.Commit();
+            return true;
         }
         catch
         {

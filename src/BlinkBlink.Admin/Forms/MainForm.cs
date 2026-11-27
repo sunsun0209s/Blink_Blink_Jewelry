@@ -239,6 +239,7 @@ public partial class MainForm : Form
                 btnReports.Visible = true;
 
                 GetProductsContainerView().ApplyRolePermissions("ADMIN");
+                _usersView?.ApplyRolePermissions("ADMIN");
                 lblUserRole.ForeColor = UITheme.PrimaryGold;
                 ShowView(GetOrdersView(), "Quản Lý Đơn Hàng Online & Offline", btnSales);
                 break;
@@ -249,6 +250,7 @@ public partial class MainForm : Form
                 _btnOfflineSales.Visible = true;
                 btnWarranty.Visible = true;
                 btnUsers.Visible = true;
+                _usersView?.ApplyRolePermissions("SALE");
 
                 btnProducts.Visible = false; // Chặn kho hàng
                 btnReports.Visible = false;  // Chặn báo cáo quản trị

@@ -10,10 +10,11 @@ namespace BlinkBlink.Domain.Interfaces;
 public interface IKhachHangRepository
 {
     /// <summary>
-    /// Lưu mới hồ sơ khách hàng vào cơ sở dữ liệu
+    /// Lưu mới hoặc cập nhật hồ sơ khách hàng vào cơ sở dữ liệu
     /// </summary>
     /// <param name="kh">Thực thể khách hàng cần lưu</param>
-    void LuuKhachHang(KhachHang kh);
+    /// <returns>True nếu lưu thành công; ngược lại False</returns>
+    bool LuuKhachHang(KhachHang kh);
 
     /// <summary>
     /// Tìm kiếm khách hàng theo mã khách hàng

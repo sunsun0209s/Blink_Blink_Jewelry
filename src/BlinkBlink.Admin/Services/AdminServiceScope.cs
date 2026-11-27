@@ -138,7 +138,7 @@ public class AdminServiceScope
             try
             {
                 var helper = new DatabaseHelper(connStr, Logger);
-                if (helper.TestConnection())
+                if (helper.TestConnection() && helper.HasInitializedSchema())
                 {
                     dbHelper = helper;
                     IsDatabaseConnected = true;
@@ -219,20 +219,21 @@ public class AdminServiceScope
         PhieuNhapKhoRepo = new PhieuNhapKhoRepositoryImpl(dbHelper);
         PhieuKiemKeRepo = new PhieuKiemKeRepository(dbHelper);
         NguoiDungRepo = new NguoiDungRepository(dbHelper);
+        var unitOfWork = new UnitOfWork(dbHelper);
 
         QuanLySanPham = new QuanLySanPhamUseCase(SanPhamRepo, DanhMucRepo);
-        QuanLyNhomSanPham = new QuanLyNhomSanPhamUseCase(NhomSanPhamRepo, SanPhamRepo);
-        XacNhanNhapKho = new XacNhanNhapKhoUseCase(PhieuNhapKhoRepo, SanPhamRepo);
-        XuLyDonHang = new XuLyDonHangUseCase(HoaDonRepo, SanPhamRepo);
-        DatHang = new DatHangUseCase(HoaDonRepo, GioHangRepo, SanPhamRepo);
-        BanHangOffline = new BanHangOfflineUseCase(HoaDonRepo, SanPhamRepo, KhachHangRepo);
+        QuanLyNhomSanPham = new QuanLyNhomSanPhamUseCase(NhomSanPhamRepo, SanPhamRepo, unitOfWork);
+        XacNhanNhapKho = new XacNhanNhapKhoUseCase(PhieuNhapKhoRepo, SanPhamRepo, unitOfWork);
+        XuLyDonHang = new XuLyDonHangUseCase(HoaDonRepo, SanPhamRepo, unitOfWork);
+        DatHang = new DatHangUseCase(HoaDonRepo, GioHangRepo, SanPhamRepo, unitOfWork);
+        BanHangOffline = new BanHangOfflineUseCase(HoaDonRepo, SanPhamRepo, KhachHangRepo, unitOfWork);
         TiepNhanBaoHanh = new TiepNhanBaoHanhUseCase(BaoHanhRepo, SanPhamRepo, KhachHangRepo);
         XuLyBaoHanh = new XuLyBaoHanhUseCase(BaoHanhRepo, SanPhamRepo);
         QuanLyNhanVien = new QuanLyNhanVienUseCase(NhanVienRepo, VaiTroRepo);
         QuanLyKhachHang = new QuanLyKhachHangUseCase(KhachHangRepo);
         ThongKeDoanhThu = new ThongKeDoanhThuUseCase(ThongKeRepo);
         ThongKeKhoHang = new ThongKeKhoHangUseCase(ThongKeRepo);
-        QuanLyKiemKe = new QuanLyKiemKeUseCase(PhieuKiemKeRepo, SanPhamRepo);
+        QuanLyKiemKe = new QuanLyKiemKeUseCase(PhieuKiemKeRepo, SanPhamRepo, unitOfWork);
     }
 
     /// <summary>

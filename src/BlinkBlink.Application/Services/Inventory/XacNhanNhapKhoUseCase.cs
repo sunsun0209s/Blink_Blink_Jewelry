@@ -1,6 +1,7 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using BlinkBlink.Application.Common.Transactions;
 using BlinkBlink.Application.DTOs.Inventory;
 using BlinkBlink.Domain.Entities.Inventory;
 using BlinkBlink.Domain.Interfaces;
@@ -16,11 +17,13 @@ public class XacNhanNhapKhoUseCase
 {
     private readonly IPhieuNhapKhoRepository _nhapKhoRepo;
     private readonly ISanPhamRepository _sanPhamRepo;
+    private readonly IUnitOfWork _unitOfWork;
 
-    public XacNhanNhapKhoUseCase(IPhieuNhapKhoRepository nhapKhoRepo, ISanPhamRepository sanPhamRepo)
+    public XacNhanNhapKhoUseCase(IPhieuNhapKhoRepository nhapKhoRepo, ISanPhamRepository sanPhamRepo, IUnitOfWork? unitOfWork = null)
     {
         _nhapKhoRepo = nhapKhoRepo ?? throw new ArgumentNullException(nameof(nhapKhoRepo));
         _sanPhamRepo = sanPhamRepo ?? throw new ArgumentNullException(nameof(sanPhamRepo));
+        _unitOfWork = unitOfWork ?? NullUnitOfWork.Instance;
     }
 
     /// <summary>
@@ -64,8 +67,11 @@ public class XacNhanNhapKhoUseCase
             }
         }
 
-        // Xác nhận tính toán tổng tiền và số lượng
-        phieu.XacNhanNhapKho();
+        // Xác nhận tính toán tổng tiền và số lượng; chặn lưu nếu phiếu không có chi tiết hợp lệ
+        if (!phieu.XacNhanNhapKho())
+        {
+            return false;
+        }
 
         // Lưu phiếu và danh sách chi tiết ở trạng thái "ChoDuyet" (chưa tác động tồn kho và giá)
         return _nhapKhoRepo.LuuPhieuNhap(phieu);
@@ -102,62 +108,74 @@ public class XacNhanNhapKhoUseCase
             return false;
         }
 
-        // 1. Cập nhật trạng thái phiếu nhập sang "DaDuyet"
-        if (!_nhapKhoRepo.DuyetPhieuNhap(maPhieuNhap))
-        {
-            error = $"Không thể phê duyệt phiếu nhập kho #{maPhieuNhap} trong cơ sở dữ liệu.";
-            return false;
-        }
-
-        // 2. Lấy toàn bộ phiếu đã duyệt (bao gồm phiếu vừa được duyệt) để tính lại tồn kho và giá bình quân
+        // Lấy toàn bộ phiếu đã duyệt (bao gồm phiếu sắp duyệt) để tính lại tồn kho và giá bình quân
         var allApprovedReceipts = _nhapKhoRepo.LayTatCa()
             .Where(p => string.Equals(p.TrangThai, "DaDuyet", StringComparison.OrdinalIgnoreCase) || p.MaPhieuNhap == maPhieuNhap)
             .ToList();
 
-        if (phieu.ChiTietNhapKhos != null)
+        _unitOfWork.BeginTransaction();
+        try
         {
-            foreach (var ct in phieu.ChiTietNhapKhos)
+            // 1. Cập nhật trạng thái phiếu nhập sang "DaDuyet"
+            if (!_nhapKhoRepo.DuyetPhieuNhap(maPhieuNhap))
             {
-                var sp = _sanPhamRepo.TimTheoId(ct.MaSanPham);
-                if (sp != null)
+                _unitOfWork.Rollback();
+                error = $"Không thể phê duyệt phiếu nhập kho #{maPhieuNhap} trong cơ sở dữ liệu.";
+                return false;
+            }
+
+            if (phieu.ChiTietNhapKhos != null)
+            {
+                foreach (var ct in phieu.ChiTietNhapKhos)
                 {
-                    // Cộng dồn số lượng tồn kho
-                    sp.SoLuongTon += ct.SoLuong;
-                    if (sp.SoLuongTon > 0 && !string.Equals(sp.TrangThai, "DangBaoHanh", StringComparison.OrdinalIgnoreCase))
+                    var sp = _sanPhamRepo.TimTheoId(ct.MaSanPham);
+                    if (sp != null)
                     {
-                        sp.TrangThai = "SanSang";
-                    }
-
-                    // Tính toán lại giá nhập bình quân gia quyền từ tất cả các phiếu nhập đã duyệt
-                    var validDetailsForSp = allApprovedReceipts
-                        .SelectMany(r => r.ChiTietNhapKhos ?? Enumerable.Empty<ChiTietNhapKho>())
-                        .Where(c => c.MaSanPham == ct.MaSanPham && c.SoLuong > 0)
-                        .ToList();
-
-                    if (validDetailsForSp.Count > 0)
-                    {
-                        var tongGiaTri = validDetailsForSp.Sum(c => c.SoLuong * c.GiaVonNhap);
-                        var tongSoLuong = validDetailsForSp.Sum(c => c.SoLuong);
-                        if (tongSoLuong > 0)
+                        // Cộng dồn số lượng tồn kho
+                        sp.SoLuongTon += ct.SoLuong;
+                        if (sp.SoLuongTon > 0 && !string.Equals(sp.TrangThai, "DangBaoHanh", StringComparison.OrdinalIgnoreCase))
                         {
-                            sp.GiaNhap = Math.Round(tongGiaTri / tongSoLuong, 2);
+                            sp.TrangThai = "SanSang";
                         }
-                    }
 
-                    // TỰ ĐỘNG CẬP NHẬT GIÁ BÁN THEO TỶ LỆ LỢI NHUẬN:
-                    // Giá bán = Giá nhập bình quân * (1 + % Lợi nhuận)
-                    sp.GiaBan = sp.TinhGiaBanTheoLoiNhuan();
+                        // Tính toán lại giá nhập bình quân gia quyền từ tất cả các phiếu nhập đã duyệt
+                        var validDetailsForSp = allApprovedReceipts
+                            .SelectMany(r => r.ChiTietNhapKhos ?? Enumerable.Empty<ChiTietNhapKho>())
+                            .Where(c => c.MaSanPham == ct.MaSanPham && c.SoLuong > 0)
+                            .ToList();
 
-                    if (!_sanPhamRepo.LuuSanPham(sp))
-                    {
-                        error = $"Không thể cập nhật tồn kho sản phẩm [{ct.MaSanPham}] xuống cơ sở dữ liệu.";
-                        return false;
+                        if (validDetailsForSp.Count > 0)
+                        {
+                            var tongGiaTri = validDetailsForSp.Sum(c => c.SoLuong * c.GiaVonNhap);
+                            var tongSoLuong = validDetailsForSp.Sum(c => c.SoLuong);
+                            if (tongSoLuong > 0)
+                            {
+                                sp.GiaNhap = Math.Round(tongGiaTri / tongSoLuong, 2);
+                            }
+                        }
+
+                        // TỰ ĐỘNG CẬP NHẬT GIÁ BÁN THEO TỶ LỆ LỢI NHUẬN:
+                        // Giá bán = Giá nhập bình quân * (1 + % Lợi nhuận)
+                        sp.GiaBan = sp.TinhGiaBanTheoLoiNhuan();
+
+                        if (!_sanPhamRepo.LuuSanPham(sp))
+                        {
+                            _unitOfWork.Rollback();
+                            error = $"Không thể cập nhật tồn kho sản phẩm [{ct.MaSanPham}] xuống cơ sở dữ liệu.";
+                            return false;
+                        }
                     }
                 }
             }
-        }
 
-        return true;
+            _unitOfWork.Commit();
+            return true;
+        }
+        catch
+        {
+            _unitOfWork.Rollback();
+            throw;
+        }
     }
 
     /// <summary>
@@ -255,77 +273,90 @@ public class XacNhanNhapKhoUseCase
             }
         }
 
-        // 1. Đánh dấu hủy phiếu trong cơ sở dữ liệu
-        if (!_nhapKhoRepo.VoHieuHoaPhieuNhap(maPhieuNhap))
-        {
-            error = $"Không thể hủy phiếu nhập kho #{maPhieuNhap} trong cơ sở dữ liệu.";
-            return false;
-        }
-
-        // 2. Cập nhật hoàn trừ tồn kho và tính lại giá vốn cho các sản phẩm trong phiếu
+        // Lấy danh sách phiếu đã duyệt còn lại trước khi mở Transaction
         var allApprovedReceipts = _nhapKhoRepo.LayTatCa()
             .Where(p => string.Equals(p.TrangThai, "DaDuyet", StringComparison.OrdinalIgnoreCase) && p.MaPhieuNhap != maPhieuNhap)
             .ToList();
 
-        if (phieu.ChiTietNhapKhos != null)
+        _unitOfWork.BeginTransaction();
+        try
         {
-            foreach (var ct in phieu.ChiTietNhapKhos)
+            // 1. Đánh dấu hủy phiếu trong cơ sở dữ liệu
+            if (!_nhapKhoRepo.VoHieuHoaPhieuNhap(maPhieuNhap))
             {
-                var sp = _sanPhamRepo.TimTheoId(ct.MaSanPham);
-                if (sp != null)
+                _unitOfWork.Rollback();
+                error = $"Không thể hủy phiếu nhập kho #{maPhieuNhap} trong cơ sở dữ liệu.";
+                return false;
+            }
+
+            // 2. Cập nhật hoàn trừ tồn kho và tính lại giá vốn cho các sản phẩm trong phiếu
+            if (phieu.ChiTietNhapKhos != null)
+            {
+                foreach (var ct in phieu.ChiTietNhapKhos)
                 {
-                    // Trừ số lượng tồn kho tương ứng với đợt nhập bị hủy
-                    sp.SoLuongTon = Math.Max(0, sp.SoLuongTon - ct.SoLuong);
-                    if (sp.SoLuongTon <= 0 && !string.Equals(sp.TrangThai, "DangBaoHanh", StringComparison.OrdinalIgnoreCase))
+                    var sp = _sanPhamRepo.TimTheoId(ct.MaSanPham);
+                    if (sp != null)
                     {
-                        sp.TrangThai = "HetHang";
-                    }
-
-                    // Tính lại giá nhập bình quân theo các phiếu nhập đã duyệt còn lại
-                    var validDetailsForSp = allApprovedReceipts
-                        .SelectMany(r => r.ChiTietNhapKhos ?? Enumerable.Empty<ChiTietNhapKho>())
-                        .Where(c => c.MaSanPham == ct.MaSanPham && c.SoLuong > 0)
-                        .ToList();
-
-                    if (validDetailsForSp.Count > 0)
-                    {
-                        var tongGiaTriConLai = validDetailsForSp.Sum(c => c.SoLuong * c.GiaVonNhap);
-                        var tongSoLuongConLai = validDetailsForSp.Sum(c => c.SoLuong);
-                        if (tongSoLuongConLai > 0)
+                        // Trừ số lượng tồn kho tương ứng với đợt nhập bị hủy
+                        sp.SoLuongTon = Math.Max(0, sp.SoLuongTon - ct.SoLuong);
+                        if (sp.SoLuongTon <= 0 && !string.Equals(sp.TrangThai, "DangBaoHanh", StringComparison.OrdinalIgnoreCase))
                         {
-                            sp.GiaNhap = Math.Round(tongGiaTriConLai / tongSoLuongConLai, 2);
+                            sp.TrangThai = "HetHang";
                         }
-                    }
-                    else
-                    {
-                        // Hoàn nguyên giá vốn khi không còn phiếu nhập đã duyệt nào khác trong CSDL:
-                        // Áp dụng công thức đảo bình quân gia quyền: (Tổng giá trị trước hủy - Giá trị lô nhập hủy) / Tồn kho còn lại
-                        var tonTruocHuy = sp.SoLuongTon + ct.SoLuong;
-                        var tongTienConLai = (tonTruocHuy * sp.GiaNhap) - (ct.SoLuong * ct.GiaVonNhap);
-                        if (sp.SoLuongTon > 0 && tongTienConLai > 0)
+
+                        // Tính lại giá nhập bình quân theo các phiếu nhập đã duyệt còn lại
+                        var validDetailsForSp = allApprovedReceipts
+                            .SelectMany(r => r.ChiTietNhapKhos ?? Enumerable.Empty<ChiTietNhapKho>())
+                            .Where(c => c.MaSanPham == ct.MaSanPham && c.SoLuong > 0)
+                            .ToList();
+
+                        if (validDetailsForSp.Count > 0)
                         {
-                            sp.GiaNhap = Math.Round(tongTienConLai / sp.SoLuongTon, 2);
+                            var tongGiaTriConLai = validDetailsForSp.Sum(c => c.SoLuong * c.GiaVonNhap);
+                            var tongSoLuongConLai = validDetailsForSp.Sum(c => c.SoLuong);
+                            if (tongSoLuongConLai > 0)
+                            {
+                                sp.GiaNhap = Math.Round(tongGiaTriConLai / tongSoLuongConLai, 2);
+                            }
                         }
                         else
                         {
-                            sp.GiaNhap = 0;
+                            // Hoàn nguyên giá vốn khi không còn phiếu nhập đã duyệt nào khác trong CSDL:
+                            // Áp dụng công thức đảo bình quân gia quyền: (Tổng giá trị trước hủy - Giá trị lô nhập hủy) / Tồn kho còn lại
+                            var tonTruocHuy = sp.SoLuongTon + ct.SoLuong;
+                            var tongTienConLai = (tonTruocHuy * sp.GiaNhap) - (ct.SoLuong * ct.GiaVonNhap);
+                            if (sp.SoLuongTon > 0 && tongTienConLai > 0)
+                            {
+                                sp.GiaNhap = Math.Round(tongTienConLai / sp.SoLuongTon, 2);
+                            }
+                            else
+                            {
+                                sp.GiaNhap = 0;
+                            }
                         }
-                    }
 
-                    // TỰ ĐỘNG CẬP NHẬT LẠI GIÁ BÁN THEO TỶ LỆ LỢI NHUẬN:
-                    // Giá bán = Giá nhập bình quân * (1 + % Lợi nhuận) nếu giá nhập > 0; nếu giá nhập = 0 thì giá bán hoàn nguyên về 0
-                    sp.GiaBan = sp.GiaNhap > 0 ? sp.TinhGiaBanTheoLoiNhuan() : 0;
+                        // TỰ ĐỘNG CẬP NHẬT LẠI GIÁ BÁN THEO TỶ LỆ LỢI NHUẬN:
+                        // Giá bán = Giá nhập bình quân * (1 + % Lợi nhuận) nếu giá nhập > 0; nếu giá nhập = 0 thì giá bán hoàn nguyên về 0
+                        sp.GiaBan = sp.GiaNhap > 0 ? sp.TinhGiaBanTheoLoiNhuan() : 0;
 
-                    if (!_sanPhamRepo.LuuSanPham(sp))
-                    {
-                        error = $"Không thể hoàn trừ tồn kho sản phẩm [{ct.MaSanPham}] xuống cơ sở dữ liệu.";
-                        return false;
+                        if (!_sanPhamRepo.LuuSanPham(sp))
+                        {
+                            _unitOfWork.Rollback();
+                            error = $"Không thể hoàn trừ tồn kho sản phẩm [{ct.MaSanPham}] xuống cơ sở dữ liệu.";
+                            return false;
+                        }
                     }
                 }
             }
-        }
 
-        return true;
+            _unitOfWork.Commit();
+            return true;
+        }
+        catch
+        {
+            _unitOfWork.Rollback();
+            throw;
+        }
     }
 
     // =========================================================================

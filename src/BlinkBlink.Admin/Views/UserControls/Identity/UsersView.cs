@@ -21,6 +21,8 @@ public class UsersView : UserControl
 {
     private readonly AdminServiceScope _services;
     private TabControl _tabControl = null!;
+    private TabPage _tabStaff = null!;
+    private TabPage _tabCustomers = null!;
 
     // Tab Nhân viên
     private List<NhanVien> _allStaff = new();
@@ -35,13 +37,48 @@ public class UsersView : UserControl
     private DataGridView _dgvCustomers = null!;
     private Label _lblKpiCustomerTotal = null!;
     private Label _lblKpiCustomerActive = null!;
+    private Button _btnDeleteCust = null!;
 
     public UsersView()
     {
         _services = AdminServiceScope.Instance;
         InitializeComponents();
-        LoadStaffData();
+        ApplyRolePermissions(_services.CurrentUser?.MaVaiTro ?? _services.CurrentStaff?.MaVaiTro);
+        if (IsCurrentAdmin())
+        {
+            LoadStaffData();
+        }
         LoadCustomerData();
+    }
+
+    private bool IsCurrentAdmin(string? roleCode = null)
+    {
+        var role = (roleCode ?? _services.CurrentUser?.MaVaiTro ?? _services.CurrentStaff?.MaVaiTro ?? string.Empty).Trim().ToUpperInvariant();
+        return role == "ADMIN" || role == "VT01";
+    }
+
+    /// <summary>
+    /// Áp dụng phân quyền hiển thị tab Nhân sự và nút Xóa khách hàng theo vai trò đăng nhập.
+    /// </summary>
+    public void ApplyRolePermissions(string? roleCode)
+    {
+        if (IsCurrentAdmin(roleCode))
+        {
+            if (!_tabControl.TabPages.Contains(_tabStaff))
+            {
+                _tabControl.TabPages.Insert(0, _tabStaff);
+            }
+            _btnDeleteCust.Visible = true;
+        }
+        else
+        {
+            if (_tabControl.TabPages.Contains(_tabStaff))
+            {
+                _tabControl.TabPages.Remove(_tabStaff);
+            }
+            _tabControl.SelectedTab = _tabCustomers;
+            _btnDeleteCust.Visible = false;
+        }
     }
 
     private void InitializeComponents()
@@ -90,16 +127,16 @@ public class UsersView : UserControl
             Padding = new Point(16, 8)
         };
 
-        var tabStaff = new TabPage("👥 Nhân Viên & Phân Quyền");
-        tabStaff.BackColor = UITheme.CanvasBackground;
-        BuildStaffTab(tabStaff);
+        _tabStaff = new TabPage("👥 Nhân Viên & Phân Quyền");
+        _tabStaff.BackColor = UITheme.CanvasBackground;
+        BuildStaffTab(_tabStaff);
 
-        var tabCustomers = new TabPage("👤 Quản Lý Khách Hàng");
-        tabCustomers.BackColor = UITheme.CanvasBackground;
-        BuildCustomersTab(tabCustomers);
+        _tabCustomers = new TabPage("👤 Quản Lý Khách Hàng");
+        _tabCustomers.BackColor = UITheme.CanvasBackground;
+        BuildCustomersTab(_tabCustomers);
 
-        _tabControl.TabPages.Add(tabStaff);
-        _tabControl.TabPages.Add(tabCustomers);
+        _tabControl.TabPages.Add(_tabStaff);
+        _tabControl.TabPages.Add(_tabCustomers);
 
         this.Controls.Add(_tabControl);
         this.Controls.Add(topHeaderPanel);
@@ -207,9 +244,9 @@ public class UsersView : UserControl
         btnLockCust.Margin = new Padding(0, 2, 8, 2);
         btnLockCust.Click += BtnLockCustomer_Click;
 
-        var btnDeleteCust = UITheme.CreateFlatButton("🗑️ Xóa Khách Hàng", Color.FromArgb(220, 38, 38), Color.White);
-        btnDeleteCust.Margin = new Padding(0, 2, 8, 2);
-        btnDeleteCust.Click += BtnDeleteCustomer_Click;
+        _btnDeleteCust = UITheme.CreateFlatButton("🗑️ Xóa Khách Hàng", Color.FromArgb(220, 38, 38), Color.White);
+        _btnDeleteCust.Margin = new Padding(0, 2, 8, 2);
+        _btnDeleteCust.Click += BtnDeleteCustomer_Click;
 
         var btnResetCust = UITheme.CreateFlatButton("🔑 Đặt Lại Mật Khẩu", UITheme.DarkHeader, Color.White);
         btnResetCust.Margin = new Padding(0, 2, 8, 2);
@@ -224,7 +261,7 @@ public class UsersView : UserControl
         toolbar.Controls.Add(btnEditCust);
         toolbar.Controls.Add(btnOrderHistory);
         toolbar.Controls.Add(btnLockCust);
-        toolbar.Controls.Add(btnDeleteCust);
+        toolbar.Controls.Add(_btnDeleteCust);
         toolbar.Controls.Add(btnResetCust);
         toolbar.Controls.Add(btnRef);
 
@@ -586,7 +623,7 @@ public class UsersView : UserControl
             MessageBox.Show(thongBao, "Thành công", MessageBoxButtons.OK, MessageBoxIcon.Information);
             LoadStaffData();
         }
-        else
+        else if (thongBao.Contains("khóa tài khoản", StringComparison.OrdinalIgnoreCase))
         {
             var askLock = MessageBox.Show(
                 $"{thongBao}\n\nBạn có muốn chuyển sang KHÓA TÀI KHOẢN nhân viên này để ngừng quyền truy cập mà vẫn bảo toàn lịch sử hoạt động không?",
@@ -596,10 +633,20 @@ public class UsersView : UserControl
 
             if (askLock == DialogResult.Yes)
             {
-                _services.QuanLyNhanVien.KhoaTaiKhoanNhanVien(maNv);
-                LoadStaffData();
-                MessageBox.Show($"Đã khóa tài khoản nhân viên [{maNv}] thành công.", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                if (_services.QuanLyNhanVien.KhoaTaiKhoanNhanVien(maNv))
+                {
+                    LoadStaffData();
+                    MessageBox.Show($"Đã khóa tài khoản nhân viên [{maNv}] thành công.", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+                else
+                {
+                    MessageBox.Show($"Không thể khóa tài khoản nhân viên [{maNv}].", "Lỗi", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
             }
+        }
+        else
+        {
+            MessageBox.Show(thongBao, "Lỗi xóa nhân viên", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
 
@@ -650,6 +697,10 @@ public class UsersView : UserControl
         {
             MessageBox.Show($"Đã đặt lại mật khẩu mặc định cho nhân viên [{maNv}]: 123456789", "Thành công", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
+        else
+        {
+            MessageBox.Show("Đặt lại mật khẩu thất bại. Không tìm thấy nhân viên hoặc lỗi lưu dữ liệu.", "Lỗi", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
     }
 
     private void BtnResetCustomerPassword_Click(object? sender, EventArgs e)
@@ -685,6 +736,12 @@ public class UsersView : UserControl
 
     private void BtnDeleteCustomer_Click(object? sender, EventArgs e)
     {
+        if (!IsCurrentAdmin())
+        {
+            MessageBox.Show("Bạn không có quyền xóa tài khoản khách hàng.", "Từ chối truy cập", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+
         if (_dgvCustomers.SelectedRows.Count == 0)
         {
             MessageBox.Show("Vui lòng chọn khách hàng cần xóa.", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -703,13 +760,13 @@ public class UsersView : UserControl
 
         if (confirm != DialogResult.Yes) return;
 
-        var ok = _services.QuanLyKhachHang.XoaKhachHang(maKh, out var thongBao);
+        var ok = _services.QuanLyKhachHang.XoaKhachHang(maKh, out var thongBao, out var coTheKhoaThayThe);
         if (ok)
         {
             MessageBox.Show(thongBao, "Thành công", MessageBoxButtons.OK, MessageBoxIcon.Information);
             LoadCustomerData();
         }
-        else
+        else if (coTheKhoaThayThe)
         {
             var askLock = MessageBox.Show(
                 $"{thongBao}\n\nBạn có muốn chuyển sang KHÓA TÀI KHOẢN khách hàng này để giữ trọn vẹn lịch sử giao dịch kế toán?",
@@ -719,10 +776,20 @@ public class UsersView : UserControl
 
             if (askLock == DialogResult.Yes)
             {
-                _services.QuanLyKhachHang.KhoaTaiKhoanKhachHang(maKh);
-                LoadCustomerData();
-                MessageBox.Show($"Đã khóa tài khoản khách hàng [{maKh}] thành công.", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                if (_services.QuanLyKhachHang.KhoaTaiKhoanKhachHang(maKh))
+                {
+                    LoadCustomerData();
+                    MessageBox.Show($"Đã khóa tài khoản khách hàng [{maKh}] thành công.", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+                else
+                {
+                    MessageBox.Show("Không thể khóa tài khoản khách hàng.", "Lỗi", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
             }
+        }
+        else
+        {
+            MessageBox.Show(thongBao, "Lỗi", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
 

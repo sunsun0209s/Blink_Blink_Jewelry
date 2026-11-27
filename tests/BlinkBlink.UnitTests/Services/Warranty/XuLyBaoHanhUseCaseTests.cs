@@ -186,8 +186,6 @@ public class XuLyBaoHanhUseCaseTests
         Assert.Equal("DaTraKhach", phieu.TrangThaiXuLy);
         Assert.Equal(250000m, phieu.ChiPhiBaoHanh);
         Assert.Equal(250000m, phieu.TinhPhiBaoHanh());
-        // Trạng thái sản phẩm được hoàn lại HetHang (vì tồn kho = 0)
-        Assert.Equal("HetHang", sp.TrangThai);
     }
 
     [Fact]

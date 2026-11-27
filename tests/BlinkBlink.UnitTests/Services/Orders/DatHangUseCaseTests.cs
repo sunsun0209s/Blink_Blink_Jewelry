@@ -20,15 +20,18 @@ public class DatHangUseCaseTests
     {
         public readonly Dictionary<string, HoaDon> Data = new();
 
-        public void LuuHoaDon(HoaDon hd)
+        public bool ForceSaveFail { get; set; }
+
+        public bool LuuHoaDon(HoaDon hd)
         {
+            if (ForceSaveFail) return false;
             Data[hd.MaHoaDon] = hd;
+            return true;
         }
 
-        public Task LuuHoaDonAsync(HoaDon hd, CancellationToken cancellationToken = default)
+        public Task<bool> LuuHoaDonAsync(HoaDon hd, CancellationToken cancellationToken = default)
         {
-            Data[hd.MaHoaDon] = hd;
-            return Task.CompletedTask;
+            return Task.FromResult(LuuHoaDon(hd));
         }
 
         public HoaDon? TimTheoMa(string maHoaDon)
@@ -62,15 +65,15 @@ public class DatHangUseCaseTests
             return Task.FromResult(Data.Values.ToList());
         }
 
-        public void CapNhatHoaDon(HoaDon hd)
+        public bool CapNhatHoaDon(HoaDon hd)
         {
             Data[hd.MaHoaDon] = hd;
+            return true;
         }
 
-        public Task CapNhatHoaDonAsync(HoaDon hd, CancellationToken cancellationToken = default)
+        public Task<bool> CapNhatHoaDonAsync(HoaDon hd, CancellationToken cancellationToken = default)
         {
-            Data[hd.MaHoaDon] = hd;
-            return Task.CompletedTask;
+            return Task.FromResult(CapNhatHoaDon(hd));
         }
 
         public void CapNhatKhachHangTheoSoDienThoai(string soDienThoai, string maKhachHangMoi) { }
@@ -79,6 +82,7 @@ public class DatHangUseCaseTests
     private class FakeGioHangRepository : IGioHangRepository
     {
         public readonly Dictionary<string, GioHang> Data = new();
+        public bool ForceUpdateFail { get; set; }
 
         public GioHang? LayGioHang(string maKH)
         {
@@ -93,14 +97,14 @@ public class DatHangUseCaseTests
 
         public bool CapNhatGioHang(GioHang gh)
         {
+            if (ForceUpdateFail) return false;
             Data[gh.MaKhachHang] = gh;
             return true;
         }
 
         public Task<bool> CapNhatGioHangAsync(GioHang gh, CancellationToken cancellationToken = default)
         {
-            Data[gh.MaKhachHang] = gh;
-            return Task.FromResult(true);
+            return Task.FromResult(CapNhatGioHang(gh));
         }
     }
 
@@ -277,5 +281,114 @@ public class DatHangUseCaseTests
 
         Assert.False(result.IsSuccess);
         Assert.Equal(ErrorCodes.CartEmpty, result.ErrorCode);
+    }
+
+    [Fact]
+    public async Task DatHang_ThatBaiVaGiuNguyenGioHang_KhiLuuHoaDonTraVeFalse()
+    {
+        var hoaDonRepo = new FakeHoaDonRepository { ForceSaveFail = true };
+        var gioHangRepo = new FakeGioHangRepository();
+        var sanPhamRepo = new FakeSanPhamRepository();
+
+        var sp1 = new SanPhamTrangSuc("SP001", "Nhẫn kim cương Solitaire", "DM01", "Vàng trắng 18K", "Size 10", 15000000m, 25000000m, "SanSang") { SoLuongTon = 5 };
+        sanPhamRepo.Data[sp1.MaSanPham] = sp1;
+
+        var gioHang = new GioHang("GH_KH01", "KH01");
+        gioHang.ThemSanPham(sp1.MaSanPham, 1);
+        gioHangRepo.Data["KH01"] = gioHang;
+
+        var useCase = new DatHangUseCase(hoaDonRepo, gioHangRepo, sanPhamRepo);
+        var result = await useCase.ExecuteWithResultAsync(new DatHangDTO
+        {
+            MaKhachHang = "KH01",
+            DiaChiGiaoHang = "123 Lê Lợi, Quận 1, TP.HCM",
+            SoDienThoaiNhan = "0909123456"
+        });
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(ErrorCodes.DatabaseQueryError, result.ErrorCode);
+        Assert.Single(gioHang.DanhSachSanPham);
+        Assert.Empty(hoaDonRepo.Data);
+    }
+
+    [Fact]
+    public async Task DatHang_TraVeLoi_KhiCapNhatGioHangTraVeFalse()
+    {
+        var hoaDonRepo = new FakeHoaDonRepository();
+        var gioHangRepo = new FakeGioHangRepository { ForceUpdateFail = true };
+        var sanPhamRepo = new FakeSanPhamRepository();
+
+        var sp1 = new SanPhamTrangSuc("SP001", "Nhẫn kim cương Solitaire", "DM01", "Vàng trắng 18K", "Size 10", 15000000m, 25000000m, "SanSang") { SoLuongTon = 5 };
+        sanPhamRepo.Data[sp1.MaSanPham] = sp1;
+
+        var gioHang = new GioHang("GH_KH01", "KH01");
+        gioHang.ThemSanPham(sp1.MaSanPham, 1);
+        gioHangRepo.Data["KH01"] = gioHang;
+
+        var useCase = new DatHangUseCase(hoaDonRepo, gioHangRepo, sanPhamRepo);
+        var result = await useCase.ExecuteWithResultAsync(new DatHangDTO
+        {
+            MaKhachHang = "KH01",
+            DiaChiGiaoHang = "123 Lê Lợi, Quận 1, TP.HCM",
+            SoDienThoaiNhan = "0909123456"
+        });
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(ErrorCodes.DatabaseQueryError, result.ErrorCode);
+        Assert.Single(hoaDonRepo.Data);
+    }
+
+    [Fact]
+    public async Task DatHang_TruTonKhoVaChuyenHetHang_KhiDatHetSoLuongTon()
+    {
+        var hoaDonRepo = new FakeHoaDonRepository();
+        var gioHangRepo = new FakeGioHangRepository();
+        var sanPhamRepo = new FakeSanPhamRepository();
+
+        var sp1 = new SanPhamTrangSuc("SP001", "Nhẫn kim cương Solitaire", "DM01", "Vàng trắng 18K", "Size 10", 15000000m, 25000000m, "SanSang") { SoLuongTon = 1 };
+        sanPhamRepo.Data[sp1.MaSanPham] = sp1;
+
+        var gioHang = new GioHang("GH_KH01", "KH01");
+        gioHang.ThemSanPham(sp1.MaSanPham, 1);
+        gioHangRepo.Data["KH01"] = gioHang;
+
+        var useCase = new DatHangUseCase(hoaDonRepo, gioHangRepo, sanPhamRepo);
+        var result = await useCase.ExecuteWithResultAsync(new DatHangDTO
+        {
+            MaKhachHang = "KH01",
+            DiaChiGiaoHang = "123 Lê Lợi, Quận 1, TP.HCM",
+            SoDienThoaiNhan = "0909123456"
+        });
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(0, sp1.SoLuongTon);
+        Assert.Equal("HetHang", sp1.TrangThai);
+    }
+
+    [Fact]
+    public async Task DatHang_ThatBaiOutOfStock_KhiSoLuongMuaVuotTonKho()
+    {
+        var hoaDonRepo = new FakeHoaDonRepository();
+        var gioHangRepo = new FakeGioHangRepository();
+        var sanPhamRepo = new FakeSanPhamRepository();
+
+        var sp1 = new SanPhamTrangSuc("SP001", "Nhẫn kim cương Solitaire", "DM01", "Vàng trắng 18K", "Size 10", 15000000m, 25000000m, "SanSang") { SoLuongTon = 1 };
+        sanPhamRepo.Data[sp1.MaSanPham] = sp1;
+
+        var gioHang = new GioHang("GH_KH01", "KH01");
+        gioHang.ThemSanPham(sp1.MaSanPham, 2);
+        gioHangRepo.Data["KH01"] = gioHang;
+
+        var useCase = new DatHangUseCase(hoaDonRepo, gioHangRepo, sanPhamRepo);
+        var result = await useCase.ExecuteWithResultAsync(new DatHangDTO
+        {
+            MaKhachHang = "KH01",
+            DiaChiGiaoHang = "123 Lê Lợi, Quận 1, TP.HCM",
+            SoDienThoaiNhan = "0909123456"
+        });
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(ErrorCodes.OutOfStock, result.ErrorCode);
+        Assert.Equal(1, sp1.SoLuongTon);
     }
 }

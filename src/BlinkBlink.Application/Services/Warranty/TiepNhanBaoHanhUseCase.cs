@@ -84,35 +84,35 @@ public class TiepNhanBaoHanhUseCase
         try
         {
             // Kiểm tra sản phẩm có tồn tại trong hệ thống hay không
-        var sanPham = await _sanPhamRepo.TimTheoIdAsync(request.MaSanPham, cancellationToken);
-        if (sanPham == null)
-        {
-            return false;
-        }
+            var sanPham = await _sanPhamRepo.TimTheoIdAsync(request.MaSanPham, cancellationToken);
+            if (sanPham == null)
+            {
+                return false;
+            }
 
-        // Sinh số phiếu bảo hành duy nhất: Tiền tố BH + NămThángNgàyGiờPhútGiây + Số ngẫu nhiên
-        var soPhieu = $"BH{DateTime.Now:yyyyMMddHHmmss}{Random.Shared.Next(100, 999)}";
+            // Sinh số phiếu bảo hành duy nhất: Tiền tố BH + NămThángNgàyGiờPhútGiây + Số ngẫu nhiên
+            var soPhieu = $"BH{DateTime.Now:yyyyMMddHHmmss}{Random.Shared.Next(100, 999)}";
 
-        var phieuBaoHanh = new PhieuBaoHanh(
-            soPhieuBH: soPhieu,
-            maKhachHang: maKhachHang,
-            maSanPham: request.MaSanPham.Trim(),
-            lyDoBaoHanh: request.LyDoBaoHanh.Trim(),
-            chiPhiUocTinh: Math.Max(0m, request.ChiPhiBaoHanh),
-            trangThaiXuLy: "TiepNhan",
-            ngayTiepNhan: DateTime.Now,
-            ngayHenTra: request.NgayHenTra,
-            chiPhiThucTe: 0m,
-            tinhTrangTiepNhan: request.TinhTrangTiepNhan?.Trim() ?? string.Empty,
-            ghiChu: request.GhiChu?.Trim() ?? string.Empty,
-            soDienThoai: soDienThoai
-        );
+            var phieuBaoHanh = new PhieuBaoHanh(
+                soPhieuBH: soPhieu,
+                maKhachHang: maKhachHang,
+                maSanPham: request.MaSanPham.Trim(),
+                lyDoBaoHanh: request.LyDoBaoHanh.Trim(),
+                chiPhiUocTinh: Math.Max(0m, request.ChiPhiBaoHanh),
+                trangThaiXuLy: "TiepNhan",
+                ngayTiepNhan: DateTime.Now,
+                ngayHenTra: request.NgayHenTra,
+                chiPhiThucTe: 0m,
+                tinhTrangTiepNhan: request.TinhTrangTiepNhan?.Trim() ?? string.Empty,
+                ghiChu: request.GhiChu?.Trim() ?? string.Empty,
+                soDienThoai: soDienThoai
+            );
 
-        // Lưu phiếu bảo hành vào cơ sở dữ liệu.
-        // Ghi chú nghiệp vụ: Trạng thái tiếp nhận bảo hành được quản lý độc lập tại PhieuBaoHanh.TrangThaiXuLy.
-        // Tuyệt đối không thay đổi thuộc tính TrangThai của SanPhamTrangSuc thành 'DangBaoHanh' để tránh làm
-        // gián đoạn trạng thái kinh doanh và tồn kho thực tế của các sản phẩm cùng mã SKU đang bán tại quầy và web.
-        return await _baoHanhRepo.LuuPhieuAsync(phieuBaoHanh, cancellationToken);
+            // Lưu phiếu bảo hành vào cơ sở dữ liệu.
+            // Ghi chú nghiệp vụ: Trạng thái tiếp nhận bảo hành được quản lý độc lập tại PhieuBaoHanh.TrangThaiXuLy.
+            // Tuyệt đối không thay đổi thuộc tính TrangThai của SanPhamTrangSuc thành 'DangBaoHanh' để tránh làm
+            // gián đoạn trạng thái kinh doanh và tồn kho thực tế của các sản phẩm cùng mã SKU đang bán tại quầy và web.
+            return await _baoHanhRepo.LuuPhieuAsync(phieuBaoHanh, cancellationToken);
         }
         catch
         {

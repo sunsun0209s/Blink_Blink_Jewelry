@@ -14,9 +14,10 @@ public class QuanLyKhachHangUseCaseTests
     {
         public readonly Dictionary<string, KhachHang> Data = new();
 
-        public void LuuKhachHang(KhachHang kh)
+        public bool LuuKhachHang(KhachHang kh)
         {
             Data[kh.MaKhachHang] = kh;
+            return true;
         }
 
         public KhachHang? TimTheoMa(string maKH)

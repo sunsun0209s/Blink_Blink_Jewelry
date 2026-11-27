@@ -75,8 +75,9 @@ public class GioHangRepository : IGioHangRepository
             throw new ArgumentNullException(nameof(gh), "Giỏ hàng không được để trống.");
         }
 
-        using var conn = _dbHelper.GetConnection();
-        using var tx = conn.BeginTransaction();
+        using var session = _dbHelper.OpenSession();
+        var conn = session.Connection;
+        var tx = session.Transaction;
 
         try
         {
@@ -134,12 +135,12 @@ public class GioHangRepository : IGioHangRepository
                 }
             }
 
-            tx.Commit();
+            session.Commit();
             return true;
         }
         catch
         {
-            tx.Rollback();
+            session.Rollback();
             throw;
         }
     }

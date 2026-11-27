@@ -227,7 +227,11 @@ public class ChangePasswordDialog : Form
         try
         {
             _user.MatKhau = newPass;
-            AdminServiceScope.Instance.NguoiDungRepo.CapNhat(_user);
+            if (!AdminServiceScope.Instance.NguoiDungRepo.CapNhat(_user))
+            {
+                ShowError("Không thể cập nhật mật khẩu xuống cơ sở dữ liệu.");
+                return;
+            }
 
             MessageBox.Show(
                 "Mật khẩu đã được thay đổi thành công!",

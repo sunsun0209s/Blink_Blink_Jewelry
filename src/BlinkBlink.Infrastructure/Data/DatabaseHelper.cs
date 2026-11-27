@@ -3,6 +3,7 @@ using System.Data;
 using System.IO;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading;
 using Microsoft.Data.SqlClient;
 using BlinkBlink.Application.Common.Logging;
 using BlinkBlink.Domain.Exceptions;
@@ -18,6 +19,64 @@ public class DatabaseHelper
 {
     private readonly string _connectionString;
     private readonly IAppLogger _logger;
+    private readonly AsyncLocal<AmbientTxState?> _ambientTx = new();
+
+    private sealed class AmbientTxState
+    {
+        public SqlConnection Connection { get; init; } = null!;
+        public SqlTransaction Transaction { get; init; } = null!;
+        public int Depth { get; set; }
+    }
+
+    /// <summary>
+    /// Phiên làm việc có transaction (tái sử dụng transaction của UnitOfWork nếu đang mở, hoặc tự mở mới).
+    /// </summary>
+    public sealed class DbSession : IDisposable
+    {
+        private readonly bool _owns;
+        private bool _completed;
+
+        public SqlConnection Connection { get; }
+        public SqlTransaction Transaction { get; }
+
+        internal DbSession(SqlConnection connection, SqlTransaction transaction, bool owns)
+        {
+            Connection = connection;
+            Transaction = transaction;
+            _owns = owns;
+        }
+
+        public void Commit()
+        {
+            if (_owns && !_completed)
+            {
+                Transaction.Commit();
+                _completed = true;
+            }
+        }
+
+        public void Rollback()
+        {
+            if (_owns && !_completed)
+            {
+                Transaction.Rollback();
+                _completed = true;
+            }
+        }
+
+        public void Dispose()
+        {
+            if (_owns)
+            {
+                if (!_completed)
+                {
+                    try { Transaction.Rollback(); } catch { }
+                }
+                Transaction.Dispose();
+                Connection.Dispose();
+            }
+        }
+    }
 
     /// <summary>
     /// Chuỗi kết nối tới SQL Server
@@ -71,17 +130,126 @@ public class DatabaseHelper
     }
 
     /// <summary>
+    /// Bắt đầu transaction dùng chung trên ngữ cảnh thực thi hiện tại (hỗ trợ lồng nhau qua Depth).
+    /// </summary>
+    public void BeginTransaction()
+    {
+        var current = _ambientTx.Value;
+        if (current != null)
+        {
+            current.Depth++;
+            return;
+        }
+
+        var conn = GetConnection();
+        var tx = conn.BeginTransaction();
+        _ambientTx.Value = new AmbientTxState
+        {
+            Connection = conn,
+            Transaction = tx,
+            Depth = 1
+        };
+    }
+
+    /// <summary>
+    /// Commit transaction dùng chung khi kết thúc cấp ngoài cùng.
+    /// </summary>
+    public void CommitTransaction()
+    {
+        var state = _ambientTx.Value;
+        if (state == null) return;
+
+        state.Depth--;
+        if (state.Depth > 0) return;
+
+        _ambientTx.Value = null;
+        try
+        {
+            state.Transaction.Commit();
+        }
+        finally
+        {
+            state.Transaction.Dispose();
+            state.Connection.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// Rollback toàn bộ transaction dùng chung khi có lỗi.
+    /// </summary>
+    public void RollbackTransaction()
+    {
+        var state = _ambientTx.Value;
+        if (state == null) return;
+
+        _ambientTx.Value = null;
+        try
+        {
+            state.Transaction.Rollback();
+        }
+        catch
+        {
+        }
+        finally
+        {
+            state.Transaction.Dispose();
+            state.Connection.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// Mở phiên ghi dữ liệu: dùng lại transaction của UnitOfWork nếu đang hoạt động, ngược lại mở kết nối + transaction cục bộ.
+    /// </summary>
+    public DbSession OpenSession()
+    {
+        var state = _ambientTx.Value;
+        if (state != null)
+        {
+            return new DbSession(state.Connection, state.Transaction, owns: false);
+        }
+
+        var conn = GetConnection();
+        var tx = conn.BeginTransaction();
+        return new DbSession(conn, tx, owns: true);
+    }
+
+    /// <summary>
+    /// Tạo SqlCommand gắn sẵn connection và transaction nếu đang có UnitOfWork hoạt động.
+    /// </summary>
+    public SqlCommand CreateCommand(string sql, out bool ownsConnection)
+    {
+        var state = _ambientTx.Value;
+        if (state != null)
+        {
+            ownsConnection = false;
+            return new SqlCommand(sql, state.Connection, state.Transaction);
+        }
+
+        ownsConnection = true;
+        return new SqlCommand(sql, GetConnection());
+    }
+
+    /// <summary>
     /// Thực thi lệnh SQL không trả về dữ liệu (INSERT, UPDATE, DELETE)
     /// </summary>
     public int ExecuteNonQuery(string sql, params SqlParameter[] parameters)
     {
-        using var conn = GetConnection();
-        using var cmd = new SqlCommand(sql, conn);
-        if (parameters != null && parameters.Length > 0)
+        using var cmd = CreateCommand(sql, out var ownsConnection);
+        try
         {
-            cmd.Parameters.AddRange(parameters);
+            if (parameters != null && parameters.Length > 0)
+            {
+                cmd.Parameters.AddRange(parameters);
+            }
+            return cmd.ExecuteNonQuery();
         }
-        return cmd.ExecuteNonQuery();
+        finally
+        {
+            if (ownsConnection)
+            {
+                cmd.Connection.Dispose();
+            }
+        }
     }
 
     /// <summary>
@@ -89,14 +257,23 @@ public class DatabaseHelper
     /// </summary>
     public object? ExecuteScalar(string sql, params SqlParameter[] parameters)
     {
-        using var conn = GetConnection();
-        using var cmd = new SqlCommand(sql, conn);
-        if (parameters != null && parameters.Length > 0)
+        using var cmd = CreateCommand(sql, out var ownsConnection);
+        try
         {
-            cmd.Parameters.AddRange(parameters);
+            if (parameters != null && parameters.Length > 0)
+            {
+                cmd.Parameters.AddRange(parameters);
+            }
+            var result = cmd.ExecuteScalar();
+            return result == DBNull.Value ? null : result;
         }
-        var result = cmd.ExecuteScalar();
-        return result == DBNull.Value ? null : result;
+        finally
+        {
+            if (ownsConnection)
+            {
+                cmd.Connection.Dispose();
+            }
+        }
     }
 
     /// <summary>
@@ -104,16 +281,43 @@ public class DatabaseHelper
     /// </summary>
     public DataTable ExecuteDataTable(string sql, params SqlParameter[] parameters)
     {
-        using var conn = GetConnection();
-        using var cmd = new SqlCommand(sql, conn);
-        if (parameters != null && parameters.Length > 0)
+        using var cmd = CreateCommand(sql, out var ownsConnection);
+        try
         {
-            cmd.Parameters.AddRange(parameters);
+            if (parameters != null && parameters.Length > 0)
+            {
+                cmd.Parameters.AddRange(parameters);
+            }
+            using var adapter = new SqlDataAdapter(cmd);
+            var table = new DataTable();
+            adapter.Fill(table);
+            return table;
         }
-        using var adapter = new SqlDataAdapter(cmd);
-        var table = new DataTable();
-        adapter.Fill(table);
-        return table;
+        finally
+        {
+            if (ownsConnection)
+            {
+                cmd.Connection.Dispose();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Kiểm tra xem cơ sở dữ liệu đã được khởi tạo bảng nghiệp vụ cốt lõi (dbo.NguoiDung) hay chưa,
+    /// tránh trường hợp nhận nhầm một database rỗng mới tạo chưa kịp nạp bảng.
+    /// </summary>
+    public bool HasInitializedSchema()
+    {
+        try
+        {
+            using var conn = GetConnection();
+            using var cmd = new SqlCommand("SELECT COUNT(*) FROM sys.tables WHERE name = 'NguoiDung'", conn);
+            return Convert.ToInt32(cmd.ExecuteScalar()) > 0;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     /// <summary>
@@ -408,9 +612,31 @@ public class DatabaseHelper
                 createDbCmd.ExecuteNonQuery();
             }
 
-            // Bước 3: Kết nối vào database mới tạo và kiểm tra xem bảng chính (NguoiDung) đã có chưa
+            // Bước 3: Đợi database mới tạo chuyển sang trạng thái ONLINE, sau đó kết nối và kiểm tra bảng chính (NguoiDung)
             var newDbHelper = new DatabaseHelper(targetConnectionString, activeLogger);
-            using (var dbConn = newDbHelper.GetConnection())
+            SqlConnection? dbConn = null;
+            for (var attempt = 0; attempt < 10; attempt++)
+            {
+                try
+                {
+                    var probeConn = newDbHelper.GetConnection();
+                    dbConn = probeConn;
+                    break;
+                }
+                catch when (attempt < 9)
+                {
+                    // Xóa pool cũ và chờ ngắn để SQL Server hoàn tất đưa DB mới lên trạng thái ONLINE
+                    SqlConnection.ClearAllPools();
+                    System.Threading.Thread.Sleep(300);
+                }
+            }
+
+            if (dbConn == null)
+            {
+                dbConn = newDbHelper.GetConnection();
+            }
+
+            using (dbConn)
             {
                 using var checkTableCmd = new SqlCommand("SELECT COUNT(*) FROM sys.tables WHERE name = 'NguoiDung'", dbConn);
                 var tableCount = Convert.ToInt32(checkTableCmd.ExecuteScalar());

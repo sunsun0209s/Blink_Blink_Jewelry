@@ -17,15 +17,15 @@ public class XuLyDonHangUseCaseTests
     {
         public readonly Dictionary<string, HoaDon> Data = new();
 
-        public void LuuHoaDon(HoaDon hd)
+        public bool LuuHoaDon(HoaDon hd)
         {
             Data[hd.MaHoaDon] = hd;
+            return true;
         }
 
-        public Task LuuHoaDonAsync(HoaDon hd, CancellationToken cancellationToken = default)
+        public Task<bool> LuuHoaDonAsync(HoaDon hd, CancellationToken cancellationToken = default)
         {
-            Data[hd.MaHoaDon] = hd;
-            return Task.CompletedTask;
+            return Task.FromResult(LuuHoaDon(hd));
         }
 
         public HoaDon? TimTheoMa(string maHoaDon)
@@ -59,15 +59,18 @@ public class XuLyDonHangUseCaseTests
             return Task.FromResult(Data.Values.ToList());
         }
 
-        public void CapNhatHoaDon(HoaDon hd)
+        public bool ForceUpdateFail { get; set; }
+
+        public bool CapNhatHoaDon(HoaDon hd)
         {
+            if (ForceUpdateFail) return false;
             Data[hd.MaHoaDon] = hd;
+            return true;
         }
 
-        public Task CapNhatHoaDonAsync(HoaDon hd, CancellationToken cancellationToken = default)
+        public Task<bool> CapNhatHoaDonAsync(HoaDon hd, CancellationToken cancellationToken = default)
         {
-            Data[hd.MaHoaDon] = hd;
-            return Task.CompletedTask;
+            return Task.FromResult(CapNhatHoaDon(hd));
         }
 
         public void CapNhatKhachHangTheoSoDienThoai(string soDienThoai, string maKhachHangMoi) { }
@@ -273,5 +276,44 @@ public class XuLyDonHangUseCaseTests
         Assert.False(success);
         Assert.Contains("Chờ duyệt", message);
         Assert.Equal("DangDongGoi", hd.TrangThaiDonHang);
+    }
+
+    [Fact]
+    public async Task HuyDonHangChoKhach_HoanTraSoLuongTonKho_KhiHuyThanhCong()
+    {
+        var hoaDonRepo = new FakeHoaDonRepository();
+        var sanPhamRepo = new FakeSanPhamRepository();
+
+        var sp = new SanPhamTrangSuc("SP001", "Nhẫn kim cương", "DM01", "Vàng 18K", "Size 10", 100m, 200m, "HetHang") { SoLuongTon = 0 };
+        sanPhamRepo.Data[sp.MaSanPham] = sp;
+
+        var hd = new HoaDon("HD402", DateTime.UtcNow, "KH01", "123 Lê Lợi", "0909123456", "COD", "ChoDuyet");
+        hd.ChiTietHoaDons.Add(new ChiTietHoaDon("HD402", "SP001", 200m, 2, 0));
+        hoaDonRepo.Data[hd.MaHoaDon] = hd;
+
+        var useCase = new XuLyDonHangUseCase(hoaDonRepo, sanPhamRepo);
+
+        var (success, _) = await useCase.HuyDonHangChoKhachAsync("HD402", "KH01");
+
+        Assert.True(success);
+        Assert.Equal(2, sp.SoLuongTon);
+        Assert.Equal("SanSang", sp.TrangThai);
+    }
+
+    [Fact]
+    public async Task HuyDonHangChoKhach_ThatBai_KhiCapNhatHoaDonTraVeFalse()
+    {
+        var hoaDonRepo = new FakeHoaDonRepository { ForceUpdateFail = true };
+        var sanPhamRepo = new FakeSanPhamRepository();
+
+        var hd = new HoaDon("HD403", DateTime.UtcNow, "KH01", "123 Lê Lợi", "0909123456", "COD", "ChoDuyet");
+        hoaDonRepo.Data[hd.MaHoaDon] = hd;
+
+        var useCase = new XuLyDonHangUseCase(hoaDonRepo, sanPhamRepo);
+
+        var (success, message) = await useCase.HuyDonHangChoKhachAsync("HD403", "KH01");
+
+        Assert.False(success);
+        Assert.Equal("Không thể hủy đơn hàng.", message);
     }
 }

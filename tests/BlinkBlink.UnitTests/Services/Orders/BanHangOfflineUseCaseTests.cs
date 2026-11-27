@@ -18,16 +18,16 @@ public class BanHangOfflineUseCaseTests
     private class FakeHoaDonRepository : IHoaDonRepository
     {
         public readonly Dictionary<string, HoaDon> Data = new();
-        public void LuuHoaDon(HoaDon hd) => Data[hd.MaHoaDon] = hd;
-        public Task LuuHoaDonAsync(HoaDon hd, CancellationToken cancellationToken = default) { Data[hd.MaHoaDon] = hd; return Task.CompletedTask; }
+        public bool LuuHoaDon(HoaDon hd) { Data[hd.MaHoaDon] = hd; return true; }
+        public Task<bool> LuuHoaDonAsync(HoaDon hd, CancellationToken cancellationToken = default) => Task.FromResult(LuuHoaDon(hd));
         public HoaDon? TimTheoMa(string maHoaDon) => Data.TryGetValue(maHoaDon, out var hd) ? hd : null;
         public Task<HoaDon?> TimTheoMaAsync(string maHoaDon, CancellationToken cancellationToken = default) => Task.FromResult(TimTheoMa(maHoaDon));
         public List<HoaDon> LayTheoKhachHang(string maKH) => Data.Values.Where(h => h.MaKhachHang == maKH).ToList();
         public Task<List<HoaDon>> LayTheoKhachHangAsync(string maKH, CancellationToken cancellationToken = default) => Task.FromResult(LayTheoKhachHang(maKH));
         public List<HoaDon> LayDanhSachDonHang() => Data.Values.ToList();
         public Task<List<HoaDon>> LayDanhSachDonHangAsync(CancellationToken cancellationToken = default) => Task.FromResult(LayDanhSachDonHang());
-        public void CapNhatHoaDon(HoaDon hd) => Data[hd.MaHoaDon] = hd;
-        public Task CapNhatHoaDonAsync(HoaDon hd, CancellationToken cancellationToken = default) { Data[hd.MaHoaDon] = hd; return Task.CompletedTask; }
+        public bool CapNhatHoaDon(HoaDon hd) { Data[hd.MaHoaDon] = hd; return true; }
+        public Task<bool> CapNhatHoaDonAsync(HoaDon hd, CancellationToken cancellationToken = default) { Data[hd.MaHoaDon] = hd; return Task.FromResult(true); }
         public void CapNhatKhachHangTheoSoDienThoai(string soDienThoai, string maKhachHangMoi) { }
     }
 
@@ -63,7 +63,7 @@ public class BanHangOfflineUseCaseTests
     private class FakeKhachHangRepository : IKhachHangRepository
     {
         public readonly Dictionary<string, KhachHang> Data = new();
-        public void LuuKhachHang(KhachHang kh) => Data[kh.MaKhachHang] = kh;
+        public bool LuuKhachHang(KhachHang kh) { Data[kh.MaKhachHang] = kh; return true; }
         public KhachHang? TimTheoMa(string maKH) => Data.TryGetValue(maKH, out var kh) ? kh : null;
         public KhachHang? TimTheoSoDienThoai(string soDienThoai) => Data.Values.FirstOrDefault(k => k.SoDienThoai == soDienThoai);
         public List<KhachHang> LayTatCa() => Data.Values.ToList();

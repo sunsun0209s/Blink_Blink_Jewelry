@@ -153,7 +153,10 @@ public class QuanLyNhanVienUseCase
 
         // Mật khẩu mặc định khởi tạo ban đầu theo quy định hệ thống chuẩn: 123456789
         const string matKhauMacDinh = "123456789";
-        nhanVien.DoiMatKhau(matKhauMacDinh);
+        if (!nhanVien.DoiMatKhau(matKhauMacDinh))
+        {
+            return false;
+        }
 
         return _nhanVienRepo.LuuNhanVien(nhanVien);
     }

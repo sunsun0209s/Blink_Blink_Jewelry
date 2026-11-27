@@ -13,10 +13,11 @@ public interface IHoaDonRepository
 {
     /// <summary>
     /// Lưu hóa đơn / đơn hàng mới vào cơ sở dữ liệu.
-    /// Khớp phương thức: + LuuHoaDon(hd: HoaDon): void trong Diagram.
+    /// Khớp phương thức: + LuuHoaDon(hd: HoaDon): bool trong Diagram.
     /// </summary>
     /// <param name="hd">Thực thể hóa đơn cần lưu</param>
-    void LuuHoaDon(HoaDon hd);
+    /// <returns>True nếu lưu hóa đơn thành công, ngược lại False</returns>
+    bool LuuHoaDon(HoaDon hd);
 
     /// <summary>
     /// Tìm kiếm hóa đơn theo mã định danh hóa đơn.
@@ -43,10 +44,11 @@ public interface IHoaDonRepository
 
     /// <summary>
     /// Cập nhật thông tin và trạng thái hóa đơn vào cơ sở dữ liệu.
-    /// Khớp phương thức: + CapNhatHoaDon(hd: HoaDon): void trong Diagram.
+    /// Khớp phương thức: + CapNhatHoaDon(hd: HoaDon): bool trong Diagram.
     /// </summary>
     /// <param name="hd">Thực thể hóa đơn cần cập nhật</param>
-    void CapNhatHoaDon(HoaDon hd);
+    /// <returns>True nếu cập nhật thành công, ngược lại False</returns>
+    bool CapNhatHoaDon(HoaDon hd);
 
     /// <summary>
     /// Tự động cập nhật mã khách hàng cho các hóa đơn offline (tạm gán mã '0') theo số điện thoại khi khách hàng tạo tài khoản mới.
@@ -56,9 +58,9 @@ public interface IHoaDonRepository
     void CapNhatKhachHangTheoSoDienThoai(string soDienThoai, string maKhachHangMoi);
 
     // Mở rộng Task bất đồng bộ chuẩn Clean Architecture .NET 8
-    Task LuuHoaDonAsync(HoaDon hd, CancellationToken cancellationToken = default);
+    Task<bool> LuuHoaDonAsync(HoaDon hd, CancellationToken cancellationToken = default);
     Task<HoaDon?> TimTheoMaAsync(string maHoaDon, CancellationToken cancellationToken = default);
     Task<List<HoaDon>> LayTheoKhachHangAsync(string maKH, CancellationToken cancellationToken = default);
     Task<List<HoaDon>> LayDanhSachDonHangAsync(CancellationToken cancellationToken = default);
-    Task CapNhatHoaDonAsync(HoaDon hd, CancellationToken cancellationToken = default);
+    Task<bool> CapNhatHoaDonAsync(HoaDon hd, CancellationToken cancellationToken = default);
 }

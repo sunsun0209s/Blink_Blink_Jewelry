@@ -60,7 +60,7 @@ foreach (var connStr in candidateConnections)
     try
     {
         var helper = new DatabaseHelper(connStr!, appLogger);
-        if (helper.TestConnection())
+        if (helper.TestConnection() && helper.HasInitializedSchema())
         {
             dbHelper = helper;
             var maskedConn = AdaptiveFileLogger.MaskConnectionString(connStr);
@@ -138,6 +138,7 @@ builder.Services.AddScoped<IHoaDonRepository, HoaDonRepository>();
 builder.Services.AddScoped<IGioHangRepository, GioHangRepository>();
 builder.Services.AddScoped<IBaoHanhRepository, BaoHanhRepository>();
 builder.Services.AddScoped<IThongKeRepository, ThongKeRepository>();
+builder.Services.AddScoped<IUnitOfWork, UnitOfWork>();
 
 // Đăng ký các Trường hợp sử dụng (Use Cases)
 builder.Services.AddScoped<QuanLySanPhamUseCase>();

@@ -82,7 +82,10 @@ public class DangKyKhachHangUseCase
             trangThai: true
         );
 
-        _khachHangRepo.LuuKhachHang(khachHangMoi);
+        if (!_khachHangRepo.LuuKhachHang(khachHangMoi))
+        {
+            return false;
+        }
 
         // Tự động đối chiếu SĐT với CSDL hóa đơn mua hàng và phiếu bảo hành trước đó, gắn mã khách hàng vào các chứng từ cũ nếu có
         try

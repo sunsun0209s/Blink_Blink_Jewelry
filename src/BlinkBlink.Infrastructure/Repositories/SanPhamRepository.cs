@@ -96,17 +96,23 @@ public class SanPhamRepository : ISanPhamRepository
             LEFT JOIN dbo.NhomSanPham n ON s.MaNhom = n.MaNhom
             WHERE s.MaSanPham = @MaSanPham;";
 
-        using var conn = _dbHelper.GetConnection();
-        using var cmd = new SqlCommand(sql, conn);
-        cmd.Parameters.Add(new SqlParameter("@MaSanPham", SqlDbType.VarChar, 50) { Value = maSanPham.Trim() });
-
-        using var reader = cmd.ExecuteReader();
-        if (reader.Read())
+        using var cmd = _dbHelper.CreateCommand(sql, out var ownsConnection);
+        try
         {
-            return MapReaderToSanPham(reader);
-        }
+            cmd.Parameters.Add(new SqlParameter("@MaSanPham", SqlDbType.VarChar, 50) { Value = maSanPham.Trim() });
 
-        return null;
+            using var reader = cmd.ExecuteReader();
+            if (reader.Read())
+            {
+                return MapReaderToSanPham(reader);
+            }
+
+            return null;
+        }
+        finally
+        {
+            if (ownsConnection) cmd.Connection.Dispose();
+        }
     }
 
     public List<SanPhamTrangSuc> LayTatCa()

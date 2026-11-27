@@ -274,10 +274,16 @@ public class PhieuNhapKhoRepositoryImpl : IPhieuNhapKhoRepository
         if (string.IsNullOrWhiteSpace(maPhieuNhap)) return false;
 
         const string sql = "UPDATE dbo.PhieuNhapKho SET TrangThai = 'DaDuyet' WHERE MaPhieuNhap = @MaPhieuNhap AND TrangThai = 'ChoDuyet';";
-        using var conn = _dbHelper.GetConnection();
-        using var cmd = new SqlCommand(sql, conn);
-        cmd.Parameters.Add(new SqlParameter("@MaPhieuNhap", SqlDbType.VarChar, 50) { Value = maPhieuNhap.Trim() });
-        return cmd.ExecuteNonQuery() > 0;
+        using var cmd = _dbHelper.CreateCommand(sql, out var ownsConnection);
+        try
+        {
+            cmd.Parameters.Add(new SqlParameter("@MaPhieuNhap", SqlDbType.VarChar, 50) { Value = maPhieuNhap.Trim() });
+            return cmd.ExecuteNonQuery() > 0;
+        }
+        finally
+        {
+            if (ownsConnection) cmd.Connection.Dispose();
+        }
     }
 
     public bool XoaPhieuNhap(string maPhieuNhap)
@@ -324,10 +330,16 @@ public class PhieuNhapKhoRepositoryImpl : IPhieuNhapKhoRepository
         if (string.IsNullOrWhiteSpace(maPhieuNhap)) return false;
 
         const string sql = "UPDATE dbo.PhieuNhapKho SET TrangThai = 'DaHuy' WHERE MaPhieuNhap = @MaPhieuNhap AND TrangThai <> 'DaHuy';";
-        using var conn = _dbHelper.GetConnection();
-        using var cmd = new SqlCommand(sql, conn);
-        cmd.Parameters.Add(new SqlParameter("@MaPhieuNhap", SqlDbType.VarChar, 50) { Value = maPhieuNhap.Trim() });
-        return cmd.ExecuteNonQuery() > 0;
+        using var cmd = _dbHelper.CreateCommand(sql, out var ownsConnection);
+        try
+        {
+            cmd.Parameters.Add(new SqlParameter("@MaPhieuNhap", SqlDbType.VarChar, 50) { Value = maPhieuNhap.Trim() });
+            return cmd.ExecuteNonQuery() > 0;
+        }
+        finally
+        {
+            if (ownsConnection) cmd.Connection.Dispose();
+        }
     }
 
     public Task<bool> LuuPhieuNhapAsync(PhieuNhapKho phieu, CancellationToken cancellationToken = default)

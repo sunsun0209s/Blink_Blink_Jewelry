@@ -3,6 +3,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using BlinkBlink.Application.Common;
+using BlinkBlink.Application.Common.Transactions;
 using BlinkBlink.Application.DTOs.Orders;
 using BlinkBlink.Domain.Entities.Orders;
 using BlinkBlink.Domain.Exceptions;
@@ -20,15 +21,18 @@ public class DatHangUseCase
     private readonly IHoaDonRepository _hoaDonRepo;
     private readonly IGioHangRepository _gioHangRepo;
     private readonly ISanPhamRepository _sanPhamRepo;
+    private readonly IUnitOfWork _unitOfWork;
 
     public DatHangUseCase(
         IHoaDonRepository hoaDonRepo,
         IGioHangRepository gioHangRepo,
-        ISanPhamRepository sanPhamRepo)
+        ISanPhamRepository sanPhamRepo,
+        IUnitOfWork? unitOfWork = null)
     {
         _hoaDonRepo = hoaDonRepo ?? throw new ArgumentNullException(nameof(hoaDonRepo));
         _gioHangRepo = gioHangRepo ?? throw new ArgumentNullException(nameof(gioHangRepo));
         _sanPhamRepo = sanPhamRepo ?? throw new ArgumentNullException(nameof(sanPhamRepo));
+        _unitOfWork = unitOfWork ?? NullUnitOfWork.Instance;
     }
 
     /// <summary>
@@ -93,17 +97,22 @@ public class DatHangUseCase
             ghiChu: request.GhiChu ?? string.Empty
         );
 
+        // Lưu danh sách sản phẩm cần trừ tồn kho sau khi lưu hóa đơn thành công
+        var sanPhamsCanTruTon = new System.Collections.Generic.List<(Domain.Entities.Catalog.SanPhamTrangSuc SanPham, int SoLuongMua)>();
+
         // Chuyển từng món trong giỏ sang chi tiết hóa đơn, bảo đảm lấy đơn giá niêm yết hiện thời
         foreach (var item in gioHang.DanhSachSanPham)
         {
             var sp = await _sanPhamRepo.TimTheoIdAsync(item.MaSanPham, cancellationToken);
-            if (sp == null || !sp.KiemTraTonKho())
+            if (sp == null || !sp.KiemTraTonKho() || sp.SoLuongTon < item.SoLuongSanPham)
             {
-                // Ngăn chặn tạo đơn nếu có sản phẩm đã hết hàng hoặc không khả dụng
+                // Ngăn chặn tạo đơn nếu có sản phẩm đã hết hàng hoặc không đủ tồn kho
                 return AppResult<string>.Failure(
                     ErrorCodes.OutOfStock,
                     $"Sản phẩm '{sp?.TenSanPham ?? item.MaSanPham}' hiện không đủ tồn kho hoặc đã ngừng bán.");
             }
+
+            sanPhamsCanTruTon.Add((sp, item.SoLuongSanPham));
 
             var chiTiet = new ChiTietHoaDon(
                 soHoaDon: maHoaDon,
@@ -119,13 +128,49 @@ public class DatHangUseCase
         // Tính tổng tiền đơn hàng trước khi lưu trữ
         hoaDon.TinhTongTien();
 
-        // Lưu đơn hàng mới vào cơ sở dữ liệu
-        await _hoaDonRepo.LuuHoaDonAsync(hoaDon, cancellationToken);
+        _unitOfWork.BeginTransaction();
+        try
+        {
+            // Lưu đơn hàng mới vào cơ sở dữ liệu
+            var saved = await _hoaDonRepo.LuuHoaDonAsync(hoaDon, cancellationToken);
+            if (!saved)
+            {
+                _unitOfWork.Rollback();
+                return AppResult<string>.Failure(ErrorCodes.DatabaseQueryError, "Không thể lưu hóa đơn vào cơ sở dữ liệu. Vui lòng thử lại sau.");
+            }
 
-        // Làm sạch giỏ hàng của khách sau khi đã chuyển thành công thành hóa đơn
-        gioHang.DonDepGioHang();
-        await _gioHangRepo.CapNhatGioHangAsync(gioHang, cancellationToken);
+            // Trừ tồn kho giữ chỗ sau khi đã lưu hóa đơn thành công
+            foreach (var (sp, soLuongMua) in sanPhamsCanTruTon)
+            {
+                sp.SoLuongTon = Math.Max(0, sp.SoLuongTon - soLuongMua);
+                if (sp.SoLuongTon <= 0)
+                {
+                    sp.CapNhatTrangThai("HetHang");
+                }
+                var spSaved = await _sanPhamRepo.LuuSanPhamAsync(sp, cancellationToken);
+                if (!spSaved)
+                {
+                    _unitOfWork.Rollback();
+                    return AppResult<string>.Failure(ErrorCodes.DatabaseQueryError, "Không thể cập nhật tồn kho sản phẩm. Vui lòng thử lại sau.");
+                }
+            }
 
-        return AppResult<string>.Success(maHoaDon, "Đặt hàng thành công.");
+            // Làm sạch giỏ hàng của khách sau khi đã chuyển thành công thành hóa đơn
+            gioHang.DonDepGioHang();
+            var cartUpdated = await _gioHangRepo.CapNhatGioHangAsync(gioHang, cancellationToken);
+            if (!cartUpdated)
+            {
+                _unitOfWork.Rollback();
+                return AppResult<string>.Failure(ErrorCodes.DatabaseQueryError, "Đã lưu hóa đơn nhưng không thể làm sạch giỏ hàng trong cơ sở dữ liệu.");
+            }
+
+            _unitOfWork.Commit();
+            return AppResult<string>.Success(maHoaDon, "Đặt hàng thành công.");
+        }
+        catch
+        {
+            _unitOfWork.Rollback();
+            throw;
+        }
     }
 }

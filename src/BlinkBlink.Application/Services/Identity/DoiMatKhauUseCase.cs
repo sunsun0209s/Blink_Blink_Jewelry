@@ -69,7 +69,11 @@ public class DoiMatKhauUseCase
             return AppResult<bool>.Failure(ErrorCodes.InvalidInput, "Mật khẩu mới không hợp lệ.");
         }
 
-        _nguoiDungRepo.CapNhat(user);
+        if (!_nguoiDungRepo.CapNhat(user))
+        {
+            return AppResult<bool>.Failure(ErrorCodes.DatabaseQueryError, "Không thể lưu mật khẩu mới xuống cơ sở dữ liệu.");
+        }
+
         return AppResult<bool>.Success(true, "Đổi mật khẩu thành công.");
     }
 }

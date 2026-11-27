@@ -19,5 +19,6 @@ public interface INguoiDungRepository
     /// Cập nhật thông tin hoặc trạng thái tài khoản người dùng vào cơ sở dữ liệu
     /// </summary>
     /// <param name="nd">Thực thể người dùng với dữ liệu mới</param>
-    void CapNhat(NguoiDung nd);
+    /// <returns>True nếu cập nhật thành công; ngược lại False</returns>
+    bool CapNhat(NguoiDung nd);
 }

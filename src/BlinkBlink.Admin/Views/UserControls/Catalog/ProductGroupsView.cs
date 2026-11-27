@@ -736,6 +736,7 @@ public class EditProductGroupModal : Form
             BorderStyle = BorderStyle.FixedSingle,
             Font = UITheme.RegularFont
         };
+        _txtGroupName.TextChanged += (s, e) => UpdateSaveButtonVisibility();
 
         var lblDesc = new Label
         {
@@ -759,6 +760,7 @@ public class EditProductGroupModal : Form
             BorderStyle = BorderStyle.FixedSingle,
             Font = UITheme.RegularFont
         };
+        _txtDescription.TextChanged += (s, e) => UpdateSaveButtonVisibility();
 
         // 2. Danh sách sản phẩm trong nhóm (Hiện Mã SP & Size, có scrollbar nếu dài)
         var lblList = new Label
@@ -922,6 +924,7 @@ public class EditProductGroupModal : Form
         _btnSave.Width = 150;
         _btnSave.Height = 40;
         _btnSave.Margin = new Padding(0);
+        _btnSave.Visible = false;
         _btnSave.Click += BtnSave_Click;
 
         pnlRightButtons.Controls.Add(_btnCancel);
@@ -961,9 +964,23 @@ public class EditProductGroupModal : Form
 
         _txtGroupName.Text = _group.TenNhom;
         _txtDescription.Text = _group.MoTa ?? string.Empty;
+        UpdateSaveButtonVisibility();
 
         RefreshProductsInGroup();
         LoadAllCandidateProducts();
+    }
+
+    private void UpdateSaveButtonVisibility()
+    {
+        if (_group == null)
+        {
+            _btnSave.Visible = false;
+            return;
+        }
+
+        var hasNameChanged = !string.Equals(_txtGroupName.Text.Trim(), _group.TenNhom.Trim(), StringComparison.Ordinal);
+        var hasDescChanged = !string.Equals(_txtDescription.Text.Trim(), (_group.MoTa ?? string.Empty).Trim(), StringComparison.Ordinal);
+        _btnSave.Visible = hasNameChanged || hasDescChanged;
     }
 
     private void RefreshProductsInGroup()
@@ -1036,9 +1053,20 @@ public class EditProductGroupModal : Form
 
         if (confirm == DialogResult.Yes)
         {
-            _services.QuanLyNhomSanPham.LoaiSanPhamKhoiNhom(selectedSp.MaSanPham);
-            RefreshProductsInGroup();
-            FilterProductsToAdd();
+            if (_services.QuanLyNhomSanPham.LoaiSanPhamKhoiNhom(selectedSp.MaSanPham))
+            {
+                RefreshProductsInGroup();
+                FilterProductsToAdd();
+            }
+            else
+            {
+                MessageBox.Show(
+                    "Không thể loại sản phẩm khỏi nhóm.",
+                    "Lỗi",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Error
+                );
+            }
         }
     }
 
@@ -1113,10 +1141,16 @@ public class EditProductGroupModal : Form
 
         try
         {
-            _services.QuanLyNhomSanPham.CapNhatTenNhom(_maNhom, newName, _txtDescription.Text.Trim());
-            MessageBox.Show("Cập nhật nhóm sản phẩm thành công!", "Thành công", MessageBoxButtons.OK, MessageBoxIcon.Information);
-            this.DialogResult = DialogResult.OK;
-            this.Close();
+            if (_services.QuanLyNhomSanPham.CapNhatTenNhom(_maNhom, newName, _txtDescription.Text.Trim()))
+            {
+                MessageBox.Show("Cập nhật nhóm sản phẩm thành công!", "Thành công", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                this.DialogResult = DialogResult.OK;
+                this.Close();
+            }
+            else
+            {
+                MessageBox.Show("Không thể cập nhật thông tin nhóm sản phẩm.", "Lỗi", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
         }
         catch (Exception ex)
         {
@@ -1137,10 +1171,16 @@ public class EditProductGroupModal : Form
         {
             try
             {
-                _services.QuanLyNhomSanPham.XoaNhom(_maNhom);
-                MessageBox.Show("Đã xóa nhóm sản phẩm thành công. Tất cả sản phẩm trong nhóm đã chuyển về mã nhóm 0.", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                this.DialogResult = DialogResult.OK;
-                this.Close();
+                if (_services.QuanLyNhomSanPham.XoaNhom(_maNhom))
+                {
+                    MessageBox.Show("Đã xóa nhóm sản phẩm thành công. Tất cả sản phẩm trong nhóm đã chuyển về mã nhóm 0.", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    this.DialogResult = DialogResult.OK;
+                    this.Close();
+                }
+                else
+                {
+                    MessageBox.Show("Không thể xóa nhóm sản phẩm.", "Lỗi", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
             }
             catch (Exception ex)
             {

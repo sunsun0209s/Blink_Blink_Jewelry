@@ -30,15 +30,16 @@ public class HoaDonRepository : IHoaDonRepository
     {
     }
 
-    public void LuuHoaDon(HoaDon hd)
+    public bool LuuHoaDon(HoaDon hd)
     {
         if (hd == null)
         {
             throw new ArgumentNullException(nameof(hd), "Hóa đơn không được để trống.");
         }
 
-        using var conn = _dbHelper.GetConnection();
-        using var tx = conn.BeginTransaction();
+        using var session = _dbHelper.OpenSession();
+        var conn = session.Connection;
+        var tx = session.Transaction;
 
         try
         {
@@ -129,11 +130,12 @@ public class HoaDonRepository : IHoaDonRepository
                 }
             }
 
-            tx.Commit();
+            session.Commit();
+            return true;
         }
         catch
         {
-            tx.Rollback();
+            session.Rollback();
             throw;
         }
     }
@@ -257,11 +259,11 @@ public class HoaDonRepository : IHoaDonRepository
         return list;
     }
 
-    public void CapNhatHoaDon(HoaDon hd)
+    public bool CapNhatHoaDon(HoaDon hd)
     {
         if (hd == null)
         {
-            return;
+            return false;
         }
 
         const string sql = @"
@@ -290,13 +292,12 @@ public class HoaDonRepository : IHoaDonRepository
             new SqlParameter("@TongThanhToan", SqlDbType.Decimal) { Precision = 18, Scale = 2, Value = hd.TongThanhToan }
         };
 
-        _dbHelper.ExecuteNonQuery(sql, parameters);
+        return _dbHelper.ExecuteNonQuery(sql, parameters) > 0;
     }
 
-    public Task LuuHoaDonAsync(HoaDon hd, CancellationToken cancellationToken = default)
+    public Task<bool> LuuHoaDonAsync(HoaDon hd, CancellationToken cancellationToken = default)
     {
-        LuuHoaDon(hd);
-        return Task.CompletedTask;
+        return Task.FromResult(LuuHoaDon(hd));
     }
 
     public Task<HoaDon?> TimTheoMaAsync(string maHoaDon, CancellationToken cancellationToken = default)
@@ -314,10 +315,9 @@ public class HoaDonRepository : IHoaDonRepository
         return Task.FromResult(LayDanhSachDonHang());
     }
 
-    public Task CapNhatHoaDonAsync(HoaDon hd, CancellationToken cancellationToken = default)
+    public Task<bool> CapNhatHoaDonAsync(HoaDon hd, CancellationToken cancellationToken = default)
     {
-        CapNhatHoaDon(hd);
-        return Task.CompletedTask;
+        return Task.FromResult(CapNhatHoaDon(hd));
     }
 
     private List<ChiTietHoaDon> LayChiTietHoaDon(string soHoaDon)

@@ -267,13 +267,19 @@ public class PhieuKiemKeRepository : IPhieuKiemKeRepository
                 NgayDuyet = @NgayDuyet
             WHERE MaPhieuKiemKe = @MaPhieu;";
 
-        using var conn = _dbHelper.GetConnection();
-        using var cmd = new SqlCommand(sql, conn);
-        cmd.Parameters.Add(new SqlParameter("@MaPhieu", SqlDbType.VarChar, 50) { Value = maPhieu.Trim() });
-        cmd.Parameters.Add(new SqlParameter("@TrangThai", SqlDbType.NVarChar, 50) { Value = trangThaiMoi });
-        cmd.Parameters.Add(new SqlParameter("@TrangThaiDuyet", SqlDbType.Bit) { Value = string.Equals(trangThaiMoi, "DaDuyet", StringComparison.OrdinalIgnoreCase) });
-        cmd.Parameters.Add(new SqlParameter("@NgayDuyet", SqlDbType.DateTime2) { Value = (object?)ngayDuyet ?? DBNull.Value });
-        return cmd.ExecuteNonQuery() > 0;
+        using var cmd = _dbHelper.CreateCommand(sql, out var ownsConnection);
+        try
+        {
+            cmd.Parameters.Add(new SqlParameter("@MaPhieu", SqlDbType.VarChar, 50) { Value = maPhieu.Trim() });
+            cmd.Parameters.Add(new SqlParameter("@TrangThai", SqlDbType.NVarChar, 50) { Value = trangThaiMoi });
+            cmd.Parameters.Add(new SqlParameter("@TrangThaiDuyet", SqlDbType.Bit) { Value = string.Equals(trangThaiMoi, "DaDuyet", StringComparison.OrdinalIgnoreCase) });
+            cmd.Parameters.Add(new SqlParameter("@NgayDuyet", SqlDbType.DateTime2) { Value = (object?)ngayDuyet ?? DBNull.Value });
+            return cmd.ExecuteNonQuery() > 0;
+        }
+        finally
+        {
+            if (ownsConnection) cmd.Connection.Dispose();
+        }
     }
 
     public Task<bool> LuuPhieuKiemKeAsync(PhieuKiemKe phieu, CancellationToken cancellationToken = default)

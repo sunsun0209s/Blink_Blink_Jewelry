@@ -84,8 +84,7 @@ public class QuanLySanPhamUseCase
             tyLeLoiNhuan: tyLeLoiNhuan
         );
 
-        _sanPhamRepo.LuuSanPham(entity);
-        return true;
+        return _sanPhamRepo.LuuSanPham(entity);
     }
 
     /// <summary>
@@ -109,8 +108,7 @@ public class QuanLySanPhamUseCase
         }
 
         sanPham.GiaBan = giaMoi;
-        _sanPhamRepo.LuuSanPham(sanPham);
-        return true;
+        return _sanPhamRepo.LuuSanPham(sanPham);
     }
 
     /// <summary>
@@ -158,8 +156,7 @@ public class QuanLySanPhamUseCase
         if (!string.IsNullOrWhiteSpace(request.HinhAnh)) sanPham.HinhAnh = request.HinhAnh.Trim();
         sanPham.PhanTramGiamGia = Math.Clamp(request.PhanTramGiamGia, 0, 100);
 
-        _sanPhamRepo.LuuSanPham(sanPham);
-        return true;
+        return _sanPhamRepo.LuuSanPham(sanPham);
     }
 
     // =========================================================================
@@ -219,8 +216,7 @@ public class QuanLySanPhamUseCase
             tyLeLoiNhuan: tyLeLoiNhuan
         );
 
-        await _sanPhamRepo.LuuSanPhamAsync(entity, cancellationToken);
-        return true;
+        return await _sanPhamRepo.LuuSanPhamAsync(entity, cancellationToken);
     }
 
     public async Task<bool> CapNhatGiaBanAsync(string maSanPham, decimal giaMoi, CancellationToken cancellationToken = default)
@@ -237,8 +233,7 @@ public class QuanLySanPhamUseCase
         }
 
         sanPham.GiaBan = giaMoi;
-        await _sanPhamRepo.LuuSanPhamAsync(sanPham, cancellationToken);
-        return true;
+        return await _sanPhamRepo.LuuSanPhamAsync(sanPham, cancellationToken);
     }
 
     public async Task<bool> CapNhatThongTinAsync(CapNhatSanPhamDTO request, CancellationToken cancellationToken = default)
@@ -280,8 +275,7 @@ public class QuanLySanPhamUseCase
         if (!string.IsNullOrWhiteSpace(request.HinhAnh)) sanPham.HinhAnh = request.HinhAnh.Trim();
         sanPham.PhanTramGiamGia = Math.Clamp(request.PhanTramGiamGia, 0, 100);
 
-        await _sanPhamRepo.LuuSanPhamAsync(sanPham, cancellationToken);
-        return true;
+        return await _sanPhamRepo.LuuSanPhamAsync(sanPham, cancellationToken);
     }
 
     /// <summary>

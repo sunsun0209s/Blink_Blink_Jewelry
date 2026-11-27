@@ -141,7 +141,7 @@ public class LoginForm : Form
         _lblError = new Label
         {
             Location = new Point(35, 138),
-            Width = 370,
+            Width = 500,
             Height = 32,
             ForeColor = UITheme.DangerColor,
             Font = new Font("Segoe UI", 8.5F, FontStyle.Regular),

@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using BlinkBlink.Application.Common.Transactions;
 using BlinkBlink.Application.DTOs.Orders;
 using BlinkBlink.Domain.Entities.Orders;
 using BlinkBlink.Domain.Interfaces;
@@ -18,15 +19,18 @@ public class BanHangOfflineUseCase
     private readonly IHoaDonRepository _hoaDonRepo;
     private readonly ISanPhamRepository _sanPhamRepo;
     private readonly IKhachHangRepository _khachHangRepo;
+    private readonly IUnitOfWork _unitOfWork;
 
     public BanHangOfflineUseCase(
         IHoaDonRepository hoaDonRepo,
         ISanPhamRepository sanPhamRepo,
-        IKhachHangRepository khachHangRepo)
+        IKhachHangRepository khachHangRepo,
+        IUnitOfWork? unitOfWork = null)
     {
         _hoaDonRepo = hoaDonRepo ?? throw new ArgumentNullException(nameof(hoaDonRepo));
         _sanPhamRepo = sanPhamRepo ?? throw new ArgumentNullException(nameof(sanPhamRepo));
         _khachHangRepo = khachHangRepo ?? throw new ArgumentNullException(nameof(khachHangRepo));
+        _unitOfWork = unitOfWork ?? NullUnitOfWork.Instance;
     }
 
     /// <summary>
@@ -71,48 +75,69 @@ public class BanHangOfflineUseCase
             ghiChu: request.GhiChu ?? string.Empty
         );
 
-        // 4. Thêm từng mặt hàng vào hóa đơn, cập nhật trạng thái sản phẩm
-        foreach (var item in request.DanhSachSanPham)
+        // 4. Thêm từng mặt hàng vào hóa đơn, cập nhật trạng thái sản phẩm trong 1 Transaction
+        _unitOfWork.BeginTransaction();
+        try
         {
-            var sp = _sanPhamRepo.TimTheoId(item.MaSanPham);
-            if (sp == null)
+            foreach (var item in request.DanhSachSanPham)
             {
-                continue;
+                var sp = _sanPhamRepo.TimTheoId(item.MaSanPham);
+                if (sp == null)
+                {
+                    continue;
+                }
+
+                // Đơn giá lưu giá chưa giảm tại thời điểm mua; phần trăm giảm giá ghi nhận tỷ lệ ưu đãi
+                var donGiaGoc = item.DonGia > 0 ? item.DonGia : sp.GiaBan;
+                var phanTramGiam = Math.Clamp(item.PhanTramGiamGia > 0 ? item.PhanTramGiamGia : sp.PhanTramGiamGia, 0, 100);
+                var ct = new ChiTietHoaDon(
+                    soHoaDon: maHoaDonMoi,
+                    maSanPham: item.MaSanPham,
+                    donGia: donGiaGoc,
+                    soLuong: item.SoLuong > 0 ? item.SoLuong : 1,
+                    phanTramGiamGia: phanTramGiam
+                );
+                hoaDon.ChiTietHoaDons.Add(ct);
+
+                // Cập nhật trạng thái và số lượng tồn kho sản phẩm: Chuyển sang 'HetHang' khi tồn kho sau bán <= 0; nếu vẫn còn tồn kho thì giữ 'SanSang'
+                var tonConLai = sp.SoLuongTon - (item.SoLuong > 0 ? item.SoLuong : 1);
+                sp.SoLuongTon = Math.Max(0, tonConLai);
+                if (tonConLai <= 0)
+                {
+                    sp.CapNhatTrangThai("HetHang");
+                }
+                else
+                {
+                    sp.CapNhatTrangThai("SanSang");
+                }
+                if (!_sanPhamRepo.LuuSanPham(sp))
+                {
+                    _unitOfWork.Rollback();
+                    maHoaDonMoi = string.Empty;
+                    return false;
+                }
             }
 
-            // Đơn giá lưu giá chưa giảm tại thời điểm mua; phần trăm giảm giá ghi nhận tỷ lệ ưu đãi
-            var donGiaGoc = item.DonGia > 0 ? item.DonGia : sp.GiaBan;
-            var phanTramGiam = Math.Clamp(item.PhanTramGiamGia > 0 ? item.PhanTramGiamGia : sp.PhanTramGiamGia, 0, 100);
-            var ct = new ChiTietHoaDon(
-                soHoaDon: maHoaDonMoi,
-                maSanPham: item.MaSanPham,
-                donGia: donGiaGoc,
-                soLuong: item.SoLuong > 0 ? item.SoLuong : 1,
-                phanTramGiamGia: phanTramGiam
-            );
-            hoaDon.ChiTietHoaDons.Add(ct);
+            // Tính lại tổng tiền sau khi đã chiết khấu toàn bộ mặt hàng:
+            // TongTienHang: Tổng giá gốc, TienGiamGia: Tổng tiền giảm, TongThanhToan: Thực thu
+            hoaDon.TinhTongTien();
 
-            // Cập nhật trạng thái và số lượng tồn kho sản phẩm: Chuyển sang 'HetHang' khi tồn kho sau bán <= 0; nếu vẫn còn tồn kho thì giữ 'SanSang'
-            var tonConLai = sp.SoLuongTon - (item.SoLuong > 0 ? item.SoLuong : 1);
-            sp.SoLuongTon = Math.Max(0, tonConLai);
-            if (tonConLai <= 0)
+            // 5. Lưu vào kho dữ liệu
+            if (!_hoaDonRepo.LuuHoaDon(hoaDon))
             {
-                sp.CapNhatTrangThai("HetHang");
+                _unitOfWork.Rollback();
+                maHoaDonMoi = string.Empty;
+                return false;
             }
-            else
-            {
-                sp.CapNhatTrangThai("SanSang");
-            }
-            _sanPhamRepo.LuuSanPham(sp);
+
+            _unitOfWork.Commit();
+            return true;
         }
-
-        // Tính lại tổng tiền sau khi đã chiết khấu toàn bộ mặt hàng:
-        // TongTienHang: Tổng giá gốc, TienGiamGia: Tổng tiền giảm, TongThanhToan: Thực thu
-        hoaDon.TinhTongTien();
-
-        // 5. Lưu vào kho dữ liệu
-        _hoaDonRepo.LuuHoaDon(hoaDon);
-        return true;
+        catch
+        {
+            _unitOfWork.Rollback();
+            throw;
+        }
     }
 
     /// <summary>

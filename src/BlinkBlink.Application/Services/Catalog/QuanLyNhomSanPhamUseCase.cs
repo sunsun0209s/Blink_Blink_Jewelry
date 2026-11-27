@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using BlinkBlink.Application.Common.Transactions;
 using BlinkBlink.Application.DTOs.Catalog;
 using BlinkBlink.Domain.Entities.Catalog;
 using BlinkBlink.Domain.Interfaces;
@@ -17,11 +18,13 @@ public class QuanLyNhomSanPhamUseCase
 {
     private readonly INhomSanPhamRepository _nhomRepo;
     private readonly ISanPhamRepository _sanPhamRepo;
+    private readonly IUnitOfWork _unitOfWork;
 
-    public QuanLyNhomSanPhamUseCase(INhomSanPhamRepository nhomRepo, ISanPhamRepository sanPhamRepo)
+    public QuanLyNhomSanPhamUseCase(INhomSanPhamRepository nhomRepo, ISanPhamRepository sanPhamRepo, IUnitOfWork? unitOfWork = null)
     {
         _nhomRepo = nhomRepo ?? throw new ArgumentNullException(nameof(nhomRepo));
         _sanPhamRepo = sanPhamRepo ?? throw new ArgumentNullException(nameof(sanPhamRepo));
+        _unitOfWork = unitOfWork ?? NullUnitOfWork.Instance;
     }
 
     /// <summary>
@@ -86,15 +89,35 @@ public class QuanLyNhomSanPhamUseCase
     {
         if (string.IsNullOrWhiteSpace(maNhom)) return false;
 
-        // Reset mã nhóm của tất cả sản phẩm trong nhóm về "0"
+        // Reset mã nhóm của tất cả sản phẩm trong nhóm về "0" và xóa nhóm trong 1 Transaction
         var sanPhams = _sanPhamRepo.LayTheoNhom(maNhom);
-        foreach (var sp in sanPhams)
+        _unitOfWork.BeginTransaction();
+        try
         {
-            sp.MaNhom = "0";
-            _sanPhamRepo.LuuSanPham(sp);
-        }
+            foreach (var sp in sanPhams)
+            {
+                sp.MaNhom = "0";
+                if (!_sanPhamRepo.LuuSanPham(sp))
+                {
+                    _unitOfWork.Rollback();
+                    return false;
+                }
+            }
 
-        return _nhomRepo.XoaNhom(maNhom);
+            if (!_nhomRepo.XoaNhom(maNhom))
+            {
+                _unitOfWork.Rollback();
+                return false;
+            }
+
+            _unitOfWork.Commit();
+            return true;
+        }
+        catch
+        {
+            _unitOfWork.Rollback();
+            throw;
+        }
     }
 
     /// <summary>

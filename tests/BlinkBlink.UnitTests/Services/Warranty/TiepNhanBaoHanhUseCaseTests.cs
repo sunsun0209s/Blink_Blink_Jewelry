@@ -397,7 +397,7 @@ public class TiepNhanBaoHanhUseCaseTests
     private class FakeKhachHangRepository : IKhachHangRepository
     {
         public readonly Dictionary<string, KhachHang> Data = new();
-        public void LuuKhachHang(KhachHang kh) => Data[kh.MaKhachHang] = kh;
+        public bool LuuKhachHang(KhachHang kh) { Data[kh.MaKhachHang] = kh; return true; }
         public KhachHang? TimTheoMa(string maKH) => Data.TryGetValue(maKH, out var kh) ? kh : null;
         public KhachHang? TimTheoSoDienThoai(string soDienThoai) => Data.Values.FirstOrDefault(k => k.SoDienThoai == soDienThoai);
         public List<KhachHang> LayTatCa() => Data.Values.ToList();

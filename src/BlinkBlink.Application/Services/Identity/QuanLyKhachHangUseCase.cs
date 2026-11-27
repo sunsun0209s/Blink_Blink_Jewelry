@@ -44,8 +44,7 @@ public class QuanLyKhachHangUseCase
         khachHang.SoDienThoai = request.SoDienThoai?.Trim() ?? string.Empty;
         khachHang.NgaySinh = request.NgaySinh;
 
-        _khachHangRepo.LuuKhachHang(khachHang);
-        return true;
+        return _khachHangRepo.LuuKhachHang(khachHang);
     }
 
     /// <summary>
@@ -68,15 +67,17 @@ public class QuanLyKhachHangUseCase
 
         if (khachHang.TrangThai)
         {
-            khachHang.KhoaTaiKhoan();
+            if (!khachHang.KhoaTaiKhoan())
+            {
+                return false;
+            }
         }
         else
         {
             khachHang.TrangThai = true;
         }
 
-        _khachHangRepo.LuuKhachHang(khachHang);
-        return true;
+        return _khachHangRepo.LuuKhachHang(khachHang);
     }
 
     /// <summary>
@@ -85,9 +86,23 @@ public class QuanLyKhachHangUseCase
     /// </summary>
     /// <param name="maKh">Mã khách hàng cần xóa</param>
     /// <param name="message">Thông báo phản hồi kết quả</param>
-    /// <returns>True nếu xóa thành công, False nếu vi phạm ràng buộc</returns>
+    /// <returns>True nếu xóa thành công, False nếu vi phạm ràng buộc hoặc lỗi</returns>
     public bool XoaKhachHang(string maKh, out string message)
     {
+        return XoaKhachHang(maKh, out message, out _);
+    }
+
+    /// <summary>
+    /// Xóa hồ sơ khách hàng khỏi cơ sở dữ liệu, phân biệt rõ trường hợp vướng ràng buộc lịch sử giao dịch (có thể khóa thay thế) với lỗi hệ thống/không tìm thấy.
+    /// </summary>
+    /// <param name="maKh">Mã khách hàng cần xóa</param>
+    /// <param name="message">Thông báo phản hồi kết quả</param>
+    /// <param name="coTheKhoaThayThe">True nếu bị chặn xóa do đã có lịch sử giao dịch và có thể chuyển sang khóa tài khoản</param>
+    /// <returns>True nếu xóa thành công, ngược lại False</returns>
+    public bool XoaKhachHang(string maKh, out string message, out bool coTheKhoaThayThe)
+    {
+        coTheKhoaThayThe = false;
+
         if (string.IsNullOrWhiteSpace(maKh))
         {
             message = "Mã khách hàng không hợp lệ.";
@@ -103,6 +118,7 @@ public class QuanLyKhachHangUseCase
 
         if (!_khachHangRepo.KiemTraCoTheXoa(maKh.Trim()))
         {
+            coTheKhoaThayThe = true;
             message = $"Khách hàng [{maKh}] đã có lịch sử giao dịch mua hàng hoặc bảo hành trang sức. Không thể xóa khỏi CSDL để bảo lưu hóa đơn tài chính, chỉ cho phép khóa tài khoản!";
             return false;
         }
@@ -137,9 +153,11 @@ public class QuanLyKhachHangUseCase
         }
 
         const string matKhauMacDinh = "123456789";
-        khachHang.DoiMatKhau(matKhauMacDinh);
+        if (!khachHang.DoiMatKhau(matKhauMacDinh))
+        {
+            return false;
+        }
 
-        _khachHangRepo.LuuKhachHang(khachHang);
-        return true;
+        return _khachHangRepo.LuuKhachHang(khachHang);
     }
 }

@@ -24,9 +24,10 @@ public class DoiMatKhauUseCaseTests
             return Data.TryGetValue(tenDN.Trim(), out var user) ? user : null;
         }
 
-        public void CapNhat(NguoiDung nd)
+        public bool CapNhat(NguoiDung nd)
         {
             Data[nd.TenDangNhap] = nd;
+            return true;
         }
     }
 

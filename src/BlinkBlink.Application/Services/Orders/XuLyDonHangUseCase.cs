@@ -1,6 +1,7 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using BlinkBlink.Application.Common.Transactions;
 using BlinkBlink.Domain.Entities.Orders;
 using BlinkBlink.Domain.Interfaces;
 
@@ -15,13 +16,16 @@ public class XuLyDonHangUseCase
 {
     private readonly IHoaDonRepository _hoaDonRepo;
     private readonly ISanPhamRepository _sanPhamRepo;
+    private readonly IUnitOfWork _unitOfWork;
 
     public XuLyDonHangUseCase(
         IHoaDonRepository hoaDonRepo,
-        ISanPhamRepository sanPhamRepo)
+        ISanPhamRepository sanPhamRepo,
+        IUnitOfWork? unitOfWork = null)
     {
         _hoaDonRepo = hoaDonRepo ?? throw new ArgumentNullException(nameof(hoaDonRepo));
         _sanPhamRepo = sanPhamRepo ?? throw new ArgumentNullException(nameof(sanPhamRepo));
+        _unitOfWork = unitOfWork ?? NullUnitOfWork.Instance;
     }
 
     /// <summary>
@@ -68,7 +72,13 @@ public class XuLyDonHangUseCase
         // Tồn kho đã được giữ chỗ và trừ tự động ngay từ thời điểm khách hàng đặt đơn trên Web.
         // Khi Admin duyệt đơn, chuyển trạng thái đơn hàng sang Đang đóng gói (DangDongGoi) và gán nhân viên duyệt.
         hoaDon.CapNhatTrangThai("DangDongGoi", maNhanVien);
-        _hoaDonRepo.CapNhatHoaDon(hoaDon);
+        var saved = _hoaDonRepo.CapNhatHoaDon(hoaDon);
+        if (!saved)
+        {
+            error = $"Không thể cập nhật trạng thái đơn hàng #{maHoaDon} vào cơ sở dữ liệu.";
+            return false;
+        }
+
         return true;
     }
 
@@ -99,8 +109,7 @@ public class XuLyDonHangUseCase
         }
 
         hoaDon.CapNhatTrangThai("DangDongGoi", maNhanVien);
-        await _hoaDonRepo.CapNhatHoaDonAsync(hoaDon, cancellationToken);
-        return true;
+        return await _hoaDonRepo.CapNhatHoaDonAsync(hoaDon, cancellationToken);
     }
 
     /// <summary>
@@ -149,8 +158,7 @@ public class XuLyDonHangUseCase
             return false;
         }
 
-        await _hoaDonRepo.CapNhatHoaDonAsync(hoaDon, cancellationToken);
-        return true;
+        return await _hoaDonRepo.CapNhatHoaDonAsync(hoaDon, cancellationToken);
     }
 
     /// <summary>
@@ -237,21 +245,47 @@ public class XuLyDonHangUseCase
             return false;
         }
 
-        // Hoàn lại trạng thái sẵn sàng trong kho cho các món trang sức của đơn hủy
-        if (hoaDon.ChiTietHoaDons != null)
+        // Hoàn lại số lượng tồn kho và trạng thái sẵn sàng cho các món trang sức của đơn hủy trong 1 Transaction
+        _unitOfWork.BeginTransaction();
+        try
         {
-            foreach (var item in hoaDon.ChiTietHoaDons)
+            if (hoaDon.ChiTietHoaDons != null)
             {
-                var sp = await _sanPhamRepo.TimTheoIdAsync(item.MaSanPham, cancellationToken);
-                if (sp != null && (string.Equals(sp.TrangThai, "HetHang", StringComparison.OrdinalIgnoreCase) || string.Equals(sp.TrangThai, "DaBan", StringComparison.OrdinalIgnoreCase)))
+                foreach (var item in hoaDon.ChiTietHoaDons)
                 {
-                    sp.CapNhatTrangThai("SanSang");
-                    await _sanPhamRepo.LuuSanPhamAsync(sp, cancellationToken);
+                    var sp = await _sanPhamRepo.TimTheoIdAsync(item.MaSanPham, cancellationToken);
+                    if (sp != null)
+                    {
+                        sp.SoLuongTon += item.SoLuong;
+                        if (sp.SoLuongTon > 0 && (string.Equals(sp.TrangThai, "HetHang", StringComparison.OrdinalIgnoreCase) || string.Equals(sp.TrangThai, "DaBan", StringComparison.OrdinalIgnoreCase)))
+                        {
+                            sp.CapNhatTrangThai("SanSang");
+                        }
+
+                        var spSaved = await _sanPhamRepo.LuuSanPhamAsync(sp, cancellationToken);
+                        if (!spSaved)
+                        {
+                            _unitOfWork.Rollback();
+                            return false;
+                        }
+                    }
                 }
             }
-        }
 
-        await _hoaDonRepo.CapNhatHoaDonAsync(hoaDon, cancellationToken);
-        return true;
+            var hdSaved = await _hoaDonRepo.CapNhatHoaDonAsync(hoaDon, cancellationToken);
+            if (!hdSaved)
+            {
+                _unitOfWork.Rollback();
+                return false;
+            }
+
+            _unitOfWork.Commit();
+            return true;
+        }
+        catch
+        {
+            _unitOfWork.Rollback();
+            throw;
+        }
     }
 }

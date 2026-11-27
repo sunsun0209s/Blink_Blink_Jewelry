@@ -164,14 +164,17 @@ async function loadCart() {
  * - Nếu ĐÃ ĐĂNG NHẬP: Gửi yêu cầu lưu trữ vào CSDL qua POST /api/GioHang/cap-nhat (TUYỆT ĐỐI KHÔNG GHI localStorage).
  * - Nếu CHƯA ĐĂNG NHẬP: Lưu vào localStorage qua khóa blink_guest_cart.
  */
+let lastCartSyncStatus = 200;
+
 async function saveCart() {
+    lastCartSyncStatus = 200;
     if (currentUser) {
         // Đã đăng nhập: Xóa sạch guest cart khỏi localStorage để không nhầm lẫn
         localStorage.removeItem(GUEST_CART_STORAGE_KEY);
 
         try {
             const customerId = currentUser.maKhachHang || currentUser.maNguoiDung;
-            await apiRequest('/api/GioHang/cap-nhat', {
+            const res = await apiRequest('/api/GioHang/cap-nhat', {
                 method: 'POST',
                 body: JSON.stringify({
                     maKhachHang: customerId,
@@ -181,8 +184,13 @@ async function saveCart() {
                     }))
                 })
             });
+            if (!res.ok) {
+                lastCartSyncStatus = res.status;
+                return false;
+            }
             return true;
         } catch (e) {
+            lastCartSyncStatus = 0;
             console.error('Không thể đồng bộ giỏ hàng lên máy chủ:', e);
             return false;
         }
@@ -966,7 +974,9 @@ async function addToCart(maSanPham) {
     if (!saved) {
         cart = previousCart;
         updateCartUI();
-        showToast('Không thể lưu giỏ hàng lên máy chủ. Vui lòng thử lại sau.', 'error');
+        if (lastCartSyncStatus !== 403) {
+            showToast('Không thể lưu giỏ hàng lên máy chủ. Vui lòng thử lại sau.', 'error');
+        }
         return;
     }
     updateCartUI();
@@ -1059,7 +1069,9 @@ async function changeQty(maSanPham, delta) {
         if (!saved) {
             cart = previousCart;
             updateCartUI();
-            showToast('Không thể cập nhật số lượng sản phẩm trên máy chủ. Vui lòng thử lại sau.', 'error');
+            if (lastCartSyncStatus !== 403) {
+                showToast('Không thể cập nhật số lượng sản phẩm trên máy chủ. Vui lòng thử lại sau.', 'error');
+            }
             return;
         }
         updateCartUI();
@@ -1076,7 +1088,9 @@ async function removeFromCart(maSanPham) {
     if (!saved) {
         cart = previousCart;
         updateCartUI();
-        showToast('Không thể xóa sản phẩm khỏi giỏ hàng trên máy chủ. Vui lòng thử lại sau.', 'error');
+        if (lastCartSyncStatus !== 403) {
+            showToast('Không thể xóa sản phẩm khỏi giỏ hàng trên máy chủ. Vui lòng thử lại sau.', 'error');
+        }
         return;
     }
     updateCartUI();

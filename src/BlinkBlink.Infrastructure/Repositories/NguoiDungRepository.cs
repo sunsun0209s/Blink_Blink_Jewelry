@@ -119,11 +119,11 @@ public class NguoiDungRepository : INguoiDungRepository
         return null;
     }
 
-    public void CapNhat(NguoiDung nd)
+    public bool CapNhat(NguoiDung nd)
     {
         if (nd == null)
         {
-            return;
+            return false;
         }
 
         const string sql = @"
@@ -145,7 +145,7 @@ public class NguoiDungRepository : INguoiDungRepository
             new SqlParameter("@TrangThai", SqlDbType.Bit) { Value = nd.TrangThai }
         };
 
-        _dbHelper.ExecuteNonQuery(sql, parameters);
+        return _dbHelper.ExecuteNonQuery(sql, parameters) > 0;
     }
 
     private sealed class NguoiDungThongThuong : NguoiDung

@@ -617,13 +617,24 @@ public class ProductsView : UserControl
         if (confirm == DialogResult.Yes)
         {
             targetProduct.IsHidden = newState;
-            _services.SanPhamRepo.LuuSanPham(targetProduct);
-            LoadProductsData();
-            MessageBox.Show(
-                $"Đã cập nhật: Sản phẩm [{targetProduct.MaSanPham}] hiện đã {(newState ? "ĐƯỢC ẨN" : "HIỂN THỊ TRỞ LẠI")}.",
-                "Thành công",
-                MessageBoxButtons.OK,
-                MessageBoxIcon.Information);
+            if (_services.SanPhamRepo.LuuSanPham(targetProduct))
+            {
+                LoadProductsData();
+                MessageBox.Show(
+                    $"Đã cập nhật: Sản phẩm [{targetProduct.MaSanPham}] hiện đã {(newState ? "ĐƯỢC ẨN" : "HIỂN THỊ TRỞ LẠI")}.",
+                    "Thành công",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Information);
+            }
+            else
+            {
+                targetProduct.IsHidden = !newState;
+                MessageBox.Show(
+                    "Không thể cập nhật trạng thái hiển thị sản phẩm.",
+                    "Lỗi",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Error);
+            }
         }
     }
 

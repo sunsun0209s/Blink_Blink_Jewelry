@@ -141,7 +141,7 @@ public class WarrantyWorkflowAndPosTests
     private class FakeKhachHangRepository : IKhachHangRepository
     {
         public List<KhachHang> Data { get; } = new();
-        public void LuuKhachHang(KhachHang kh) => Data.Add(kh);
+        public bool LuuKhachHang(KhachHang kh) { Data.Add(kh); return true; }
         public KhachHang? TimTheoMa(string maKH) => Data.FirstOrDefault(k => k.MaKhachHang == maKH);
         public KhachHang? TimTheoSoDienThoai(string sdt) => Data.FirstOrDefault(k => k.SoDienThoai == sdt);
         public List<KhachHang> LayTatCa() => Data;
@@ -161,8 +161,8 @@ public class WarrantyWorkflowAndPosTests
             }
         }
 
-        public void LuuHoaDon(HoaDon hd) => Data.Add(hd);
-        public System.Threading.Tasks.Task LuuHoaDonAsync(HoaDon hd, System.Threading.CancellationToken ct = default) { LuuHoaDon(hd); return System.Threading.Tasks.Task.CompletedTask; }
+        public bool LuuHoaDon(HoaDon hd) { Data.Add(hd); return true; }
+        public System.Threading.Tasks.Task<bool> LuuHoaDonAsync(HoaDon hd, System.Threading.CancellationToken ct = default) => System.Threading.Tasks.Task.FromResult(LuuHoaDon(hd));
         public HoaDon? TimTheoMa(string maHD) => Data.FirstOrDefault(h => h.MaHoaDon == maHD);
         public System.Threading.Tasks.Task<HoaDon?> TimTheoMaAsync(string maHD, System.Threading.CancellationToken ct = default) => System.Threading.Tasks.Task.FromResult(TimTheoMa(maHD));
         public List<HoaDon> LayTheoKhachHang(string maKH) => Data.Where(h => h.MaKhachHang == maKH).ToList();
@@ -171,7 +171,7 @@ public class WarrantyWorkflowAndPosTests
         public System.Threading.Tasks.Task<List<HoaDon>> LayTatCaAsync(System.Threading.CancellationToken ct = default) => System.Threading.Tasks.Task.FromResult(LayTatCa());
         public List<HoaDon> LayDanhSachDonHang() => Data;
         public System.Threading.Tasks.Task<List<HoaDon>> LayDanhSachDonHangAsync(System.Threading.CancellationToken ct = default) => System.Threading.Tasks.Task.FromResult(Data);
-        public void CapNhatHoaDon(HoaDon hd) { }
-        public System.Threading.Tasks.Task CapNhatHoaDonAsync(HoaDon hd, System.Threading.CancellationToken ct = default) => System.Threading.Tasks.Task.CompletedTask;
+        public bool CapNhatHoaDon(HoaDon hd) => true;
+        public System.Threading.Tasks.Task<bool> CapNhatHoaDonAsync(HoaDon hd, System.Threading.CancellationToken ct = default) => System.Threading.Tasks.Task.FromResult(true);
     }
 }

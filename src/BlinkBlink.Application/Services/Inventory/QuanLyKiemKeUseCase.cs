@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using BlinkBlink.Application.Common.Transactions;
 using BlinkBlink.Application.DTOs.Inventory;
 using BlinkBlink.Domain.Entities.Inventory;
 using BlinkBlink.Domain.Interfaces;
@@ -16,11 +17,13 @@ public class QuanLyKiemKeUseCase
 {
     private readonly IPhieuKiemKeRepository _kiemKeRepo;
     private readonly ISanPhamRepository _sanPhamRepo;
+    private readonly IUnitOfWork _unitOfWork;
 
-    public QuanLyKiemKeUseCase(IPhieuKiemKeRepository kiemKeRepo, ISanPhamRepository sanPhamRepo)
+    public QuanLyKiemKeUseCase(IPhieuKiemKeRepository kiemKeRepo, ISanPhamRepository sanPhamRepo, IUnitOfWork? unitOfWork = null)
     {
         _kiemKeRepo = kiemKeRepo ?? throw new ArgumentNullException(nameof(kiemKeRepo));
         _sanPhamRepo = sanPhamRepo ?? throw new ArgumentNullException(nameof(sanPhamRepo));
+        _unitOfWork = unitOfWork ?? NullUnitOfWork.Instance;
     }
 
     /// <summary>
@@ -295,40 +298,51 @@ public class QuanLyKiemKeUseCase
             }
         }
 
-        // Bước 2: Cập nhật trạng thái phiếu sang DaDuyet trong kho lưu trữ
-        if (!_kiemKeRepo.CapNhatTrangThai(maPhieu, "DaDuyet", DateTime.Now))
+        // Bước 2 & 3: Cập nhật trạng thái phiếu và đồng bộ tồn kho trong 1 Transaction
+        _unitOfWork.BeginTransaction();
+        try
         {
-            error = $"Không thể cập nhật trạng thái duyệt cho phiếu kiểm kê #{maPhieu} trong cơ sở dữ liệu.";
-            return false;
-        }
-
-        // Bước 3: Đồng bộ số lượng tồn kho và cập nhật trạng thái kinh doanh tương ứng của sản phẩm
-        foreach (var ct in phieu.ChiTietKiemKes)
-        {
-            var sp = _sanPhamRepo.TimTheoId(ct.MaSanPham);
-            if (sp != null)
+            if (!_kiemKeRepo.CapNhatTrangThai(maPhieu, "DaDuyet", DateTime.Now))
             {
-                var newStock = Math.Max(0, ct.TonThucTe);
-                sp.SoLuongTon = newStock;
+                _unitOfWork.Rollback();
+                error = $"Không thể cập nhật trạng thái duyệt cho phiếu kiểm kê #{maPhieu} trong cơ sở dữ liệu.";
+                return false;
+            }
 
-                // Tự động đồng bộ trạng thái kinh doanh tương ứng với số lượng tồn thực tế sau kiểm kê
-                if (newStock == 0)
+            foreach (var ct in phieu.ChiTietKiemKes)
+            {
+                var sp = _sanPhamRepo.TimTheoId(ct.MaSanPham);
+                if (sp != null)
                 {
-                    sp.CapNhatTrangThai("HetHang");
-                }
-                else if (newStock > 0 && (string.Equals(sp.TrangThai, "HetHang", StringComparison.OrdinalIgnoreCase) || string.Equals(sp.TrangThai, "DaBan", StringComparison.OrdinalIgnoreCase)))
-                {
-                    sp.CapNhatTrangThai("SanSang");
-                }
+                    var newStock = Math.Max(0, ct.TonThucTe);
+                    sp.SoLuongTon = newStock;
 
-                if (!_sanPhamRepo.LuuSanPham(sp))
-                {
-                    error = $"Không thể cập nhật tồn kho sản phẩm [{ct.MaSanPham}] xuống cơ sở dữ liệu.";
-                    return false;
+                    // Tự động đồng bộ trạng thái kinh doanh tương ứng với số lượng tồn thực tế sau kiểm kê
+                    if (newStock == 0)
+                    {
+                        sp.CapNhatTrangThai("HetHang");
+                    }
+                    else if (newStock > 0 && (string.Equals(sp.TrangThai, "HetHang", StringComparison.OrdinalIgnoreCase) || string.Equals(sp.TrangThai, "DaBan", StringComparison.OrdinalIgnoreCase)))
+                    {
+                        sp.CapNhatTrangThai("SanSang");
+                    }
+
+                    if (!_sanPhamRepo.LuuSanPham(sp))
+                    {
+                        _unitOfWork.Rollback();
+                        error = $"Không thể cập nhật tồn kho sản phẩm [{ct.MaSanPham}] xuống cơ sở dữ liệu.";
+                        return false;
+                    }
                 }
             }
-        }
 
-        return true;
+            _unitOfWork.Commit();
+            return true;
+        }
+        catch
+        {
+            _unitOfWork.Rollback();
+            throw;
+        }
     }
 }
